@@ -144,30 +144,28 @@ class TemplateLayout(BaseModel):
 
 
 class TopicLayout(BaseModel):
-    """How an instruction set's output is laid out and formatted.
+    """How an instruction set's output is laid out and formatted: one description.
 
-    `mode` picks who owns the topic structure: these options, a DITA template the writer
-    authors, or ("Describe it") an agent that turns `guidance` into a template **once per
-    release** — kept on the job, so every later assembly reuses it and nothing calls a
-    model from inside a request. Each mode keeps its own settings, so switching back and
-    forth does not lose what was configured in the other.
+    `guidance` is the one place the output is described. Organize reads it for group names
+    and order, the writer and the workspace chat for how a note is formatted (scoped to one
+    note), and the template agent turns it into the topic structure **once per release** —
+    kept on the job, so every later assembly reuses it and nothing calls a model from
+    inside a request. Left empty, a release gets the default shape (a section per group).
+    Tone and voice are not here — they belong to the writer agent itself.
 
-    `guidance` is the one place the output is described, in every mode: organize reads it
-    for group names and order, the writer and the workspace chat for how a note is
-    formatted (scoped to one note), and in "Describe it" mode the template agent for the
-    structure. Tone and voice are not here — they belong to the writer agent itself.
+    "Describe it" is the only layout mode. "Choose a pattern" (`structured`) and "Write a
+    DITA template" (`template`) were removed as too rigid; their stored settings are still
+    accepted and carried through untouched, so rolling the change back loses nothing, but
+    nothing reads them and `mode` is always "agent".
     """
-    mode: str = Field("structured", pattern=r'^(structured|template|agent)$')
+    mode: str = Field("agent", pattern=r'^(structured|template|agent)$')
     guidance: str = Field("", max_length=16000)
     structured: StructuredLayout = Field(default_factory=StructuredLayout)
     template: TemplateLayout = Field(default_factory=TemplateLayout)
 
     @model_validator(mode="after")
-    def _the_chosen_mode_must_be_usable(self):
-        if self.mode == "template" and not self.template.dita.strip():
-            raise ValueError("Write the DITA template, or choose another layout mode.")
-        if self.mode == "agent" and not self.guidance.strip():
-            raise ValueError("Describe the output you want, or choose another layout mode.")
+    def _describe_it_is_the_only_mode(self):
+        self.mode = "agent"
         return self
 
 

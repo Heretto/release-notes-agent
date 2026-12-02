@@ -16,7 +16,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSelectModule } from '@angular/material/select';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { HopAgentService, AgentSummary, HopHerettoService, openHerettoFolderBrowser } from '@heretto/hop-ui';
-import { DEFAULT_LAYOUT, STARTER_TEMPLATE, InstructionSet, InstructionsService, JiraRelease } from '../../core/services/instructions.service';
+import { InstructionSet, TopicLayout, InstructionsService, JiraRelease } from '../../core/services/instructions.service';
 import { CredentialsService, JiraCredentialOption } from '../../core/services/credentials.service';
 import { CHUNKING_STRATEGIES } from '../../core/services/jobs.service';
 import { JqlPart, JqlVariableSpec, defaultsOf, jqlParts, variableNames } from '../../core/jql-variables';
@@ -327,131 +327,30 @@ const MORE_RELEASES = 10;
           <h3>Output</h3>
 
           <!-- subscriptSizing="dynamic": the hint runs to several lines, and the default fixed
-               one-line subscript lets it run into the Topic layout card below. -->
+               one-line subscript lets it run into the field below. -->
           <mat-form-field appearance="outline" class="full-width output-guidance" subscriptSizing="dynamic">
             <mat-label>Output guidance</mat-label>
-            <textarea matInput formControlName="output_guidance" rows="10"
-                      placeholder="e.g. One group per product, in this order: Heretto CCMS, Heretto Portal, Cloud Publishing. Each group's heading is the product name and version (yy.mm.dd). Each note starts with Added. / Changed. / Fixed. and links its Jira issue with an internal xref."></textarea>
+            <!-- A code box: monospace, no soft wrapping, Tab indents. DITA examples pasted in
+                 keep their indentation, and what is sent is exactly what was typed. -->
+            <textarea matInput class="code-input" formControlName="output_guidance" rows="16"
+                      wrap="off" spellcheck="false" autocomplete="off"
+                      (keydown)="onGuidanceKeydown($event)"
+                      placeholder="e.g. One group per product, in this order: Heretto CCMS, Heretto Portal, Cloud Publishing.
+Each group starts with a bold paragraph naming the product and version, then a bulleted list:
+
+  <p><b>Heretto CCMS 2026.10.22</b></p>
+  <ul>
+    <li>Fixed. We fixed ...</li>
+  </ul>"></textarea>
             <mat-hint>
-              How the notes are grouped and ordered, what each group's heading says, and how each note
-              is formatted. Read by the agent that organizes the notes, by the writer, and — with
-              "Describe it" below — by the agent that builds the topic. Tone and voice come from the
-              writer agent's own instructions, not from here.
+              Describe the topic: how notes are grouped and ordered, what each group's heading says,
+              how each note is formatted. DITA examples are welcome and keep their formatting. The
+              agent that organizes the notes and the writer read this, and at the start of each
+              release an agent turns it into the topic's structure, which that release keeps.
+              Left empty, each group is a section with a title. Tone and voice come from the writer
+              agent's own instructions, not from here.
             </mat-hint>
-            @if (form.get('output_guidance')?.hasError('required')) {
-              <mat-error>"Describe it" builds the topic from this, so it cannot be empty.</mat-error>
-            }
           </mat-form-field>
-
-          <div class="layout-card">
-            <div class="vars-head">
-              <span class="vars-title">Topic layout</span>
-              <span class="muted">The shape of the DITA this instruction set produces</span>
-            </div>
-
-            <mat-button-toggle-group formControlName="layout_mode" class="layout-modes"
-                                     aria-label="How the topic structure is decided">
-              <mat-button-toggle value="structured">Choose a pattern</mat-button-toggle>
-              <mat-button-toggle value="template">Write a DITA template</mat-button-toggle>
-              <mat-button-toggle value="agent">Describe it</mat-button-toggle>
-            </mat-button-toggle-group>
-            <p class="muted mode-help">
-              @switch (form.get('layout_mode')?.value) {
-                @case ('template') {
-                  Your own DITA topic, emitted as written. Mark where the notes go and what
-                  repeats per group; everything else — fixed paragraphs, conkeyrefs, a
-                  populated shortdesc — comes through untouched.
-                }
-                @case ('agent') {
-                  The output guidance above describes the structure too. At the start of each
-                  release an agent turns it into a template, which that release then keeps — so
-                  the shape stays put while you edit notes. Until the first run, releases from
-                  this set use the default shape.
-                }
-                @default {
-                  Pick from the shapes this app can build. Always valid, nothing to author.
-                }
-              }
-            </p>
-
-            @if (form.get('layout_mode')?.value === 'structured') {
-            <div class="layout-grid">
-              <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                <mat-label>Each group starts with</mat-label>
-                <mat-select formControlName="group_heading">
-                  <mat-option value="section">A section with a title</mat-option>
-                  <mat-option value="paragraph">A bold paragraph</mat-option>
-                  <mat-option value="none">Nothing</mat-option>
-                </mat-select>
-              </mat-form-field>
-
-              <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                <mat-label>Its notes are collected in</mat-label>
-                <mat-select formControlName="notes_wrapper">
-                  <mat-option value="none">Nothing</mat-option>
-                  <mat-option value="ul">A bulleted list</mat-option>
-                  <mat-option value="ol">A numbered list</mat-option>
-                </mat-select>
-              </mat-form-field>
-
-              <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                <mat-label>Each note is</mat-label>
-                <mat-select formControlName="note_element">
-                  @for (option of noteElementOptions; track option.value) {
-                    <mat-option [value]="option.value">{{ option.label }}</mat-option>
-                  }
-                </mat-select>
-                <mat-hint>{{ noteElementHint }}</mat-hint>
-              </mat-form-field>
-
-              <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                <mat-label>Short description</mat-label>
-                <mat-select formControlName="shortdesc">
-                  <mat-option value="omit">Leave it out</mat-option>
-                  <mat-option value="empty">Empty, for the writer to fill in</mat-option>
-                  <mat-option value="text">Always the same text</mat-option>
-                </mat-select>
-              </mat-form-field>
-            </div>
-
-            @if (form.get('shortdesc')?.value === 'text') {
-              <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
-                <mat-label>Short description text</mat-label>
-                <input matInput formControlName="shortdesc_text">
-              </mat-form-field>
-            }
-
-            <div class="vars-preview">
-              <span class="vars-col">A topic will look like</span>
-              <pre class="query-preview layout-preview">{{ layoutPreview }}</pre>
-            </div>
-            }
-
-            @if (form.get('layout_mode')?.value === 'template') {
-              <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
-                <mat-label>DITA topic template</mat-label>
-                <textarea matInput class="mono" formControlName="template_dita" rows="12"
-                          spellcheck="false"></textarea>
-                @if (templateProblems.length) {
-                  <mat-error>{{ templateProblems[0] }}</mat-error>
-                }
-              </mat-form-field>
-              <ul class="marker-help muted">
-                <li><code>outputclass="rn-notes"</code> — the element the notes go inside. A
-                  <code>&lt;ul&gt;</code> or <code>&lt;ol&gt;</code> makes each note an
-                  <code>&lt;li&gt;</code>; anything else makes it a <code>&lt;div&gt;</code>.</li>
-                <li><code>outputclass="rn-group"</code> — the element repeated once per group,
-                  with the notes marker inside it. Leave it out if you do not group notes.</li>
-                <li><code>&#123;title&#125;</code> and <code>&#123;group&#125;</code> are replaced as the topic is built.</li>
-                <li><code>rn-for-group="Cloud Publishing"</code> — on an element inside the group block:
-                  kept only for groups whose name contains that text (<code>|</code> separates
-                  alternatives), dropped for the rest. For an introduction one product needs.</li>
-                <li><code>outputclass="rn-group rn-unwrap"</code> — emit the element's children in its
-                  place, so each group's heading and list sit directly in <code>&lt;body&gt;</code>.</li>
-              </ul>
-            }
-
-          </div>
 
           <mat-form-field appearance="outline" class="full-width">
             <mat-label>Topics</mat-label>
@@ -536,13 +435,8 @@ const MORE_RELEASES = 10;
       font: inherit; font-size: 13px; font-weight: 500; color: var(--color-primary); }
     .load-more:disabled { color: var(--text-tertiary); cursor: default; }
     .jql-field, .output-guidance { margin-bottom: 12px; }
-    .layout-card { border: 1px solid var(--border-default); border-radius: 8px; padding: 12px 14px;
-      margin-bottom: 16px; background: var(--bg-secondary); }
-    .layout-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 10px; align-items: start; margin-bottom: 10px; }
-    .layout-grid mat-form-field { width: 100%; }
-    .layout-preview { margin: 0; white-space: pre; overflow-x: auto; }
-    .layout-modes { margin-bottom: 8px; }
+    .code-input { font-family: var(--font-mono); font-size: 13px; line-height: 1.5; tab-size: 2;
+      white-space: pre; overflow-x: auto; overflow-wrap: normal; resize: vertical; }
     .folder-field { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 8px; }
     .folder-label { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
     .folder-chosen { display: flex; align-items: center; gap: 8px; width: 100%;
@@ -553,9 +447,6 @@ const MORE_RELEASES = 10;
     .folder-where { font-family: var(--font-mono); font-size: 11px; color: var(--text-tertiary);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
     .folder-hint { margin: 0; font-size: 12px; }
-    .mode-help { margin: 0 0 12px; font-size: 12px; line-height: 1.5; max-width: 66ch; }
-    .marker-help { margin: 2px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.6; }
-    .marker-help code { font-family: var(--font-mono); font-size: 11px; }
     .vars-card { border: 1px solid var(--border-default); border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; background: var(--bg-secondary); }
     .vars-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
     .vars-title { font-size: 13px; font-weight: 600; }
@@ -613,6 +504,9 @@ export class InstructionEditorComponent implements OnInit {
   private dialog = inject(MatDialog);
   private heretto = inject(HopHerettoService);
 
+  /** The layout as loaded, so fields the editor no longer shows survive a save. */
+  private storedLayout: TopicLayout | null = null;
+
   /** The set being edited, or null while creating. Set once it has loaded. */
   data: InstructionSet | null = null;
   loading = false;
@@ -631,7 +525,8 @@ export class InstructionEditorComponent implements OnInit {
 
   private buildForm(data: InstructionSet | null): FormGroup {
     this.variableSpecs = { ...(data?.variables || {}) };
-    const layout = { ...DEFAULT_LAYOUT, ...(data?.layout?.structured || {}) };
+    // Kept whole so a save carries the removed modes' settings through untouched.
+    this.storedLayout = data?.layout || null;
     return this.fb.group({
 
       name: [data?.name || '', Validators.required],
@@ -646,13 +541,6 @@ export class InstructionEditorComponent implements OnInit {
       analysis_agent_id: [data?.analysis_agent_id || null],
       relevance_guidance: [data?.relevance_guidance || ''],
       chunking_strategy: [data?.chunking_strategy || 'single'],
-      group_heading: [layout.group_heading],
-      notes_wrapper: [layout.notes_wrapper],
-      note_element: [layout.note_element],
-      shortdesc: [layout.shortdesc],
-      shortdesc_text: [layout.shortdesc_text],
-      layout_mode: [data?.layout?.mode || 'structured'],
-      template_dita: [data?.layout?.template?.dita || ''],
       output_guidance: [data?.layout?.guidance || ''],
       heretto_folder_id: [data?.heretto_folder_id || ''],
       heretto_credential_id: [data?.heretto_credential_id || null],
@@ -758,121 +646,6 @@ export class InstructionEditorComponent implements OnInit {
     }
   }
 
-  /**
-   * What a note can be, given what collects it. A <ul>/<ol> may only contain <li>, and an
-   * <li> may only live in a list — so this is not a free choice, it follows the wrapper.
-   * Written as a list rather than a fixed pair so another host (<sl> and <sli>, say) only
-   * has to be added here.
-   */
-  get noteElementOptions(): { value: string; label: string }[] {
-    return this.isListWrapper
-      ? [{ value: 'li', label: 'A list item (<li>)' }]
-      : [{ value: 'div', label: 'A block (<div>)' }];
-  }
-
-  get noteElementHint(): string {
-    return this.isListWrapper
-      ? 'A list can only contain list items'
-      : 'List items need a list to sit in';
-  }
-
-  private get isListWrapper(): boolean {
-    return ['ul', 'ol'].includes(this.form?.get('notes_wrapper')?.value);
-  }
-
-  /**
-   * What is wrong with the template, in the words the API would use. Checked here so the
-   * problem shows while it is being written rather than on save.
-   */
-  get templateProblems(): string[] {
-    if (this.form?.get('layout_mode')?.value !== 'template') return [];
-    const dita = (this.form.get('template_dita')?.value || '').trim();
-    if (!dita) return ['Write the DITA template, or choose another layout mode.'];
-
-    const problems: string[] = [];
-    const parsed = new DOMParser().parseFromString(dita, 'application/xml');
-    if (parsed.querySelector('parsererror')) return ['That is not well-formed XML.'];
-    const root = parsed.documentElement;
-    if (root.nodeName !== 'topic') problems.push(`The template must be a <topic>; this one is a <${root.nodeName}>.`);
-    if (!this.hasMarker(root, 'rn-notes')) {
-      problems.push('Nothing says where the notes go. Put outputclass="rn-notes" on the element that should hold them.');
-    }
-    if (!root.querySelector('title')) problems.push('The template needs a <title>.');
-    problems.push(...this.forGroupProblems(root));
-    problems.push(...this.unwrapProblems(root));
-    return problems;
-  }
-
-  /** Mirrors topic_assembler._unwrap_errors. */
-  private unwrapProblems(root: Element): string[] {
-    const problems: string[] = [];
-    for (const el of [root, ...Array.from(root.getElementsByTagName('*'))]) {
-      const classes = (el.getAttribute('outputclass') || '').split(/\s+/);
-      if (!classes.includes('rn-unwrap')) continue;
-      if (el === root || ['topic', 'title', 'shortdesc', 'body'].includes(el.nodeName)) {
-        problems.push(`outputclass="rn-unwrap" cannot go on the <${el.nodeName}>; the topic needs it.`);
-      } else if (classes.includes('rn-notes')) {
-        problems.push('outputclass="rn-unwrap" cannot go on the notes element: its tag is what decides whether notes are list items, and loose list items are invalid.');
-      }
-    }
-    return problems;
-  }
-
-  /** Mirrors topic_assembler._for_group_errors. */
-  private forGroupProblems(root: Element): string[] {
-    const block = Array.from(root.getElementsByTagName('*'))
-      .find(el => (el.getAttribute('outputclass') || '').split(/\s+/).includes('rn-group'));
-    const problems: string[] = [];
-    for (const el of Array.from(root.querySelectorAll('[rn-for-group]'))) {
-      if (!block || el === block || !block.contains(el)) {
-        problems.push(`rn-for-group only works on an element inside the outputclass="rn-group" block; it is on a <${el.nodeName}> outside it.`);
-      } else if (!(el.getAttribute('rn-for-group') || '').split('|').some(p => p.trim())) {
-        problems.push(`rn-for-group on a <${el.nodeName}> names no group.`);
-      } else if (this.hasMarker(el, 'rn-notes')) {
-        problems.push('The notes must not depend on the group: outputclass="rn-notes" is inside an element with rn-for-group, so other groups would lose their notes.');
-      }
-    }
-    return problems;
-  }
-
-  private hasMarker(root: Element, marker: string): boolean {
-    for (const el of Array.from(root.getElementsByTagName('*'))) {
-      if ((el.getAttribute('outputclass') || '').split(/\s+/).includes(marker)) return true;
-    }
-    return (root.getAttribute('outputclass') || '').split(/\s+/).includes(marker);
-  }
-
-  /**
-   * The DITA skeleton the current choices produce — the same shape build_topic_xml emits,
-   * written out so a choice can be judged without starting a release to see it.
-   */
-  get layoutPreview(): string {
-    const heading = this.form?.get('group_heading')?.value;
-    const wrapper = this.form?.get('notes_wrapper')?.value;
-    const note = this.form?.get('note_element')?.value;
-    const shortdesc = this.form?.get('shortdesc')?.value;
-
-    const lines = ['<topic>', '  <title>Release notes</title>'];
-    if (shortdesc === 'empty') lines.push('  <shortdesc/>');
-    if (shortdesc === 'text') lines.push(`  <shortdesc>${this.form?.get('shortdesc_text')?.value || '…'}</shortdesc>`);
-    lines.push('  <body>');
-
-    const indent = heading === 'section' ? '      ' : '    ';
-    if (heading === 'section') {
-      lines.push('    <section>', '      <title>New features</title>');
-    } else if (heading === 'paragraph') {
-      lines.push('    <p><b>New features</b></p>');
-    }
-    if (wrapper !== 'none') lines.push(`${indent}<${wrapper}>`);
-    const noteIndent = wrapper === 'none' ? indent : indent + '  ';
-    lines.push(`${noteIndent}<${note} outputclass="release-note">…the note…</${note}>`);
-    if (wrapper !== 'none') lines.push(`${indent}</${wrapper}>`);
-    if (heading === 'section') lines.push('    </section>');
-
-    lines.push('  </body>', '</topic>');
-    return lines.join('\n');
-  }
-
   /** Spec metadata per variable, kept for tokens that come and go while editing. */
   variableSpecs: Record<string, JqlVariableSpec> = {};
 
@@ -944,21 +717,6 @@ export class InstructionEditorComponent implements OnInit {
 
   /** Rules that keep controls in step. Re-applied whenever the form is rebuilt. */
   private wireFormRules(): void {
-    // Switching to template mode with nothing written starts from a working template
-    // rather than a blank box someone has to guess the markers for.
-    this.form.get('layout_mode')?.valueChanges.subscribe(mode => {
-      if (mode === 'template' && !(this.form.get('template_dita')?.value || '').trim()) {
-        this.form.patchValue({ template_dita: STARTER_TEMPLATE });
-      }
-      this.applyLayoutValidators();
-    });
-    this.applyLayoutValidators();
-
-    // What a note is follows from what collects it — see noteElementOptions. Kept in step
-    // here so the stored value always matches the only option the control offers.
-    this.form.get('notes_wrapper')?.valueChanges.subscribe(() => this.syncNoteElement());
-    this.syncNoteElement();
-
     // Only the active mode's field is required, so the validators move with the switch.
     this.applyModeValidators();
     this.form.get('source_mode')?.valueChanges.subscribe(() => {
@@ -971,22 +729,25 @@ export class InstructionEditorComponent implements OnInit {
     this.loadReleases();
   }
 
-  private syncNoteElement(): void {
-    const only = this.noteElementOptions[0].value;
-    if (this.form.get('note_element')?.value !== only) {
-      this.form.patchValue({ note_element: only }, { emitEvent: false });
-    }
-  }
+  /**
+   * Tab indents instead of leaving the field, so DITA can be typed as well as pasted.
+   * Escape-then-Tab still moves focus on, for keyboard users.
+   */
+  private escapedTab = false;
 
-  /** "Describe it" builds the topic from the output guidance, so there it is required. */
-  private applyLayoutValidators(): void {
-    const guidance = this.form.get('output_guidance');
-    if (this.form.get('layout_mode')?.value === 'agent') {
-      guidance?.setValidators(Validators.required);
-    } else {
-      guidance?.clearValidators();
+  onGuidanceKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') { this.escapedTab = true; return; }
+    if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || this.escapedTab) {
+      this.escapedTab = false;
+      return;
     }
-    guidance?.updateValueAndValidity({ emitEvent: false });
+    event.preventDefault();
+    const box = event.target as HTMLTextAreaElement;
+    // execCommand keeps the browser's undo history; setRangeText is the fallback.
+    if (!document.execCommand?.('insertText', false, '  ')) {
+      box.setRangeText('  ', box.selectionStart, box.selectionEnd, 'end');
+      box.dispatchEvent(new Event('input'));
+    }
   }
 
   private applyModeValidators(): void {
@@ -1090,20 +851,13 @@ export class InstructionEditorComponent implements OnInit {
       if (typeof value[key] === 'string' && !value[key].trim()) value[key] = null;
     }
     value.layout = {
-      mode: value.layout_mode,
-      template: { dita: value.layout_mode === 'template' ? (value.template_dita || '').trim() : (value.template_dita || '') },
-      guidance: (value.output_guidance || '').trim(),
-      structured: {
-        group_heading: value.group_heading,
-        notes_wrapper: value.notes_wrapper,
-        note_element: value.note_element,
-        shortdesc: value.shortdesc,
-        shortdesc_text: value.shortdesc === 'text' ? (value.shortdesc_text || '').trim() : ''
-      }
+      ...(this.storedLayout || {}),
+      mode: 'agent',
+      // Only blank lines and trailing space are trimmed: a DITA example's first line keeps
+      // its indentation.
+      guidance: (value.output_guidance || '').replace(/^(?:[ \t]*\n)+/, '').trimEnd(),
     };
-    for (const key of ['group_heading', 'notes_wrapper', 'note_element', 'shortdesc',
-                       'shortdesc_text', 'layout_mode', 'template_dita', 'output_guidance',
-                       'heretto_folder_path']) {
+    for (const key of ['output_guidance', 'heretto_folder_path']) {
       delete value[key];
     }
 

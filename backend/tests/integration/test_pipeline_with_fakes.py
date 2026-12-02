@@ -292,7 +292,7 @@ def test_output_guidance_reaches_organize_and_the_writer(db, seeded_job):
     """One field describes the output; it used to be split across two that each reached
     different agents, so most of a description written in either was ignored."""
     marker = "OUTPUT-GUIDANCE-MARKER: one group per product"
-    seeded_job.instruction_set.layout = {"mode": "structured", "guidance": marker}
+    seeded_job.instruction_set.layout = {"guidance": marker}
     db.commit()
 
     seen: Dict[str, bool] = {}
@@ -317,7 +317,6 @@ def test_a_release_with_nothing_to_report_gets_an_entry_until_it_has_notes(db, s
     from app.models.database import IssueRelevance, ItemKind
 
     seeded_job.instruction_set.layout = {
-        "mode": "structured",
         "guidance": "One group per product. When a release has nothing to report, say so in one entry.",
     }
     db.commit()

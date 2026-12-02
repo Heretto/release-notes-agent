@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="heretto-dxgjwnkt">
+  <title>October 23, 2026</title>
+  <shortdesc>A new version of the Next-Gen Infrastructure for <ph conkeyref="varsProperNouns/productName"/> is now available.</shortdesc>
+  <body>
+    <p>
+      <b>
+        <ph conkeyref="varsProperNouns/productName"/> 2026.10.23 (Next-Gen Infrastructure)</b>
+    </p>
+    <note conref="../september_2026/september-11-2026.dita#concept-2142/next-gen-infra-was-introduced-in-2026-09-11"/>
+    <ul>
+      <li audience="internal">
+        <p>Added. Three new feature flags control Quality Report features. All of them are set to false by default. <xref audience="internal" format="html" href="https://jira.example/browse/EZDNXTGEN-23588" scope="external"/>
+          <xref audience="internal" format="html" href="https://jira.example/browse/EZDNXTGEN-23589" scope="external"/>
+        </p>
+        <ul>
+          <li>
+            <p>
+              <codeph>feature.insights.quality.folder</codeph> adds the Quality tab for folders in the <ph conkeyref="vars/RVP"/> and the Quality option on the folder context menu. When it is off, folders show no quality information, and Quality Reports for maps are not affected.</p>
+          </li>
+          <li>
+            <p>
+              <codeph>feature.insights.quality.expanded-permissions</codeph> opens the Quality Report to all users except reviewers. When it is off, access stays limited to administrators.</p>
+          </li>
+          <li>
+            <p>
+              <codeph>feature.insights.quality.views</codeph> shows the view selector within the Quality Report with save, create, and update actions, as in other <ph conkeyref="vars/insights"/> reports.</p>
+          </li>
+        </ul>
+        <p>Folder quality requires the user to pass the access check and to have the folder flag on, so turning on the folder flag alone never widens who can see quality. The existing <codeph>feature.insights.quality</codeph> flag still controls the Quality Report as a whole, and none of these flags have any effect while it is off. The ticket specified that the folder flag should be enabled by default, but it shipped disabled by default, as QA confirmed.</p>
+      </li>
+      <li>
+        <p>Changed. The CCMS API v1 Search REST API no longer supports Lucene query syntax in <codeph>queryString</codeph>. Search terms are treated as plain keywords: each term must appear in the result and is matched as a prefix. Operators such as <codeph>OR</codeph>, quoted phrases, <codeph>-term</codeph>, and field prefixes are ignored. CCMS API v1 documentation is not available publicly. To access it, contact your <ph conkeyref="varsProperNouns/csm"/>.  <xref audience="internal" format="html" href="https://jira.example/browse/EZDNXTGEN-23679" scope="external"/>
+        </p>
+      </li>
+      <li>
+        <p>Enhanced. Access to the Quality Report can now be expanded to all users except users assigned the <ph conkeyref="varsInterfaceComponents/roleReviewer"/> role. By default, access remains limited to users assigned the <ph conkeyref="varsInterfaceComponents/roleAdmin"/> role. <xref audience="internal" format="html" href="https://jira.example/browse/EZDNXTGEN-23589" scope="external"/>
+        </p>
+      </li>
+      <li>
+        <p>Fixed. We fixed several issues with the CCMS API v1 Search REST API: <xref audience="internal" format="html" href="https://jira.example/browse/EZDNXTGEN-23679" scope="external"/>
+        </p>
+        <ul>
+          <li>
+            <p>Date filters on <codeph>last_modified</codeph> and <codeph>created</codeph> are now accepted in <codeph>queryFilters</codeph>. Previously, all date filter requests failed with a 400 error.</p>
+          </li>
+          <li>
+            <p>Requests where <codeph>startOffset</codeph> is not a multiple of the page size now return the correct results.</p>
+          </li>
+          <li>
+            <p>
+              <codeph>searchResultType</codeph> is now optional and defaults to <codeph>FILES_ONLY</codeph>.</p>
+          </li>
+          <li>
+            <p>Requests with more than one folder in <codeph>foldersToSearch</codeph> now return a clear 400 error. Only one folder is supported.</p>
+          </li>
+        </ul>
+        <note type="note">
+          <p>CCMS API v1 documentation is not available publicly. To access it, contact your <ph conkeyref="varsProperNouns/csm"/>.</p>
+        </note>
+      </li>
+    </ul>
+  </body>
+</topic>

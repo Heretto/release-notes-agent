@@ -1,0 +1,12 @@
+<topic id="release-notes">
+  <title>{title}</title>
+  <shortdesc/>
+  <body>
+    <div outputclass="rn-group rn-unwrap">
+      <p><b>{group}</b></p>
+      <p rn-for-group="Cloud Publishing">Cloud publishing is an umbrella term for the cloud-hosted infrastructure that spins up temporary resources to process publishing and deployment jobs on content managed in <ph conkeyref="varsProperNouns/productName"/>. This includes <ph conkeyref="vars/pdfGeneratorTitle"/> and <ph conkeyref="varsProperNouns/CloudDITAOTAbbrev"/> publishing jobs. It also processes deployments, both manual and active sync, for <ph conkeyref="varsProperNouns/productAPI"/> and <ph conkeyref="varsProperNouns/productPortal"/>. </p>
+      <p rn-for-group="Cloud Publishing">New versions of cloud publishing are released independently of <ph conkeyref="varsProperNouns/productName"/>, <ph conkeyref="varsProperNouns/productAPI"/>, and <ph conkeyref="varsProperNouns/productPortal"/>, and are deployed to customers immediately after release.</p>
+      <ul outputclass="rn-notes"/>
+    </div>
+  </body>
+</topic>

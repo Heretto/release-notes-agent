@@ -32,14 +32,18 @@ note's history), the fragment shape (a note stores **content**, and assembly wra
 `workspace_chat.py` (agent tools), `topic_assembler.py` (fragment validation and chunking).
 `tests/integration/test_pipeline_with_fakes.py` runs the whole pipeline against the local
 Postgres with fake Jira and fake agents; keep it green when touching the stages.
+`tests/unit/services/test_reference_output.py` holds assembly to a real house style's
+published topics (`tests/fixtures/output_guidance_ex1`); its opt-in partner
+`tests/integration/test_reference_output_live.py` (`RUN_LIVE_EVAL=1`, `ANTHROPIC_API_KEY`)
+runs the whole pipeline on a real model with that style's Output guidance and checks the
+rules the guidance states. Run it after changing a prompt.
 
 **One output guidance, read by every stage that shapes the output; tone is the agent's.**
 `instruction_sets.layout.guidance` (the "Output guidance" box in the editor's Output section)
-describes grouping, group headings, order and note format, in every layout mode. Organize
+describes grouping, group headings, order and note format. Organize
 reads it for group names and order (with each note's `fix_versions`, so a heading can carry
 a version); the writer and the workspace chat read it through
-`pipeline_prompts.house_style()`; in "Describe it" mode the template agent reads it for the
-topic structure. Each is told which part is its job. It replaced two fields that reached
+`pipeline_prompts.house_style()`; the template agent turns it into the topic structure. Each is told which part is its job. It replaced two fields that reached
 different agents — `organization_guidance` (organize and the writer) and
 `layout.agent.guidance` (the template agent only) — so a whole description written in
 either was mostly ignored; migration `move_org_guidance_to_layout` folded them together.
@@ -49,26 +53,31 @@ so two products with different voices need two writer agents. The writer's block
 itself on the way in: it is told to follow every rule about **this note** and to
 ignore rules about the topic around it. That is not politeness — a writer told to emit
 `<title>`, `<shortdesc>` or `<ul>` wrappers returns a fragment that fails DTD validation and
-the note silently falls back to its plain summary. Topic-level structure is `topic_assembler.build_topic_xml`, and it is
-configured per instruction set by `instruction_sets.layout` (`schemas.TopicLayout`): a note
-stores **content**, and the layout decides the element around it — a `<section>` with a
-title or a bold paragraph per group, its notes loose or collected in a `<ul>`/`<ol>`, each
-note a `<div>` or an `<li>`, and what the `<shortdesc>` does. `layout.mode` picks who owns the structure — **structured** (the
-options above), **template** (a DITA topic the writer authors, with `outputclass="rn-group"`
-marking what repeats per group and `rn-notes` marking where notes go; the notes host's tag
-decides whether a note is an `<li>` or a `<div>`, and both markers are stripped from the
-output; an element inside the group block with `rn-for-group="…"` is kept only for groups
-whose name *contains* that text — containment, because organize puts the version in the
-name — which is how one product gets an introduction the others do not; and
-`rn-unwrap` in an element's outputclass emits its children in its place, so the `rn-group`
-element can exist only in the template and each group's heading and list sit directly in
-`<body>`), or **agent** ("Describe it": the output guidance turned into a template). Each mode keeps its own settings,
-so switching back does not lose the other. Agent mode resolves to a template **once per
-run** — `_settle_topic_structure` writes it to `jobs.topic_template` and every later
-assembly of that release reuses it. That is deliberate: assembly also runs inside request
-handlers (a topic-split change, a note edit), and nothing there may call a model. A release
-assembled before its first run, or whose agent failed, falls back to the structured options
-rather than producing no topic.
+the note silently falls back to its plain summary. Topic-level structure is `topic_assembler.build_topic_xml`. A note stores
+**content**; the topic around it comes from a template the **template agent** writes from
+the output guidance ("Describe it"). **That is the only layout mode.** "Choose a pattern"
+(`layout.structured`: a `<section>` or bold paragraph per group, notes loose or in a
+`<ul>`/`<ol>`) and "Write a DITA template" (`layout.template.dita`) were removed from the
+editor as too rigid. Their stored settings still round-trip — the schema accepts them, the
+editor sends back whatever it loaded — so reverting that change loses nothing, but
+`schemas.TopicLayout` always reports `mode = "agent"` and `Layout.of` ignores them, so a
+set saved in a removed mode cannot keep a shape nobody can see or change. The template
+engine the agent writes for is unchanged: `outputclass="rn-group"` marks what repeats per
+group and `rn-notes` where notes go; the notes host's tag decides whether a note is an
+`<li>` or a `<div>`, and both markers are stripped from the output; an element inside the
+group block with `rn-for-group="…"` is kept only for groups whose name *contains* that
+text — containment, because organize puts the version in the name — which is how one
+product gets an introduction the others do not; and `rn-unwrap` in an element's
+outputclass emits its children in its place, so the `rn-group` element can exist only in
+the template and each group's heading and list sit directly in `<body>`. The template is
+settled **once per run** — `_settle_topic_structure` writes it to `jobs.topic_template` and
+every later assembly of that release reuses it. That is deliberate: assembly also runs
+inside request handlers (a topic-split change, a note edit), and nothing there may call a
+model. A release assembled before its first run, with empty output guidance, or whose agent
+failed, falls back to `Layout`'s default shape (a titled `<section>` per group) rather than
+producing no topic. The Output guidance box is a code box (monospace, no wrapping, Tab
+indents) and the editor trims only blank lines around it, so a pasted DITA example keeps its
+indentation all the way to the prompts.
 **A whole note can be conditional, and the condition lives in its content.** The writer
 never sees the `<li>` around a note, so it marks an internal-only note by wrapping all of
 it in one `<div>` that carries only DITA conditional attributes (`audience`, `platform`,
@@ -85,12 +94,12 @@ It has no issues of its own — linking the irrelevant ones would stop a changed
 being re-evaluated. A rerun that finds a note for that version deletes the entry if nobody
 touched it and flags it otherwise.
 What a note *is* follows from what collects it and is not a free choice: a `<ul>`/`<ol>`
-may only contain `<li>`, and an `<li>` may only live in a list. The editor offers only the
-valid element, the schema refuses a mismatched pair, and `note_element_for()` derives the
+may only contain `<li>`, and an `<li>` may only live in a list. The template's notes host
+decides it, and `note_element_for()` derives the
 element at assembly time rather than trusting the stored one — so a hand-edited row cannot
 put a `<div>` inside a `<ul>` and fail every topic's DTD check. Whatever that element is, assembly
 stamps it with the note's `fragment_id` and `outputclass="release-note"` — the workspace
-preview maps rendered DITA back to a note through exactly that pair, so every layout mode
+preview maps rendered DITA back to a note through exactly that pair, so every layout
 must keep doing it.
 
 **Chat feedback can become the writer agent's standing memory.** The workspace chat has a
