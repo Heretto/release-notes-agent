@@ -25,7 +25,7 @@ from app.config import get_settings
 from app.core.security import decrypt_credentials
 from app.models.database import (
     Credential, CredentialType, HistoryEvent, InstructionSet, IssueRelevance, ItemKind, ItemStatus, Job,
-    JobJiraIssue, JobRequest, JobStage, JobStatus, ReleaseNoteItem, ReleaseNoteItemIssue,
+    JobJiraIssue, JobRequest, JobStage, JobStatus, RelevanceDecision, ReleaseNoteItem, ReleaseNoteItemIssue,
 )
 from app.services import pipeline_prompts as prompts
 from app.services.agents import AgentUnavailable, ResolvedAgent, resolve_agent
@@ -118,6 +118,10 @@ class ReleaseNotesPipeline:
                 *[issue for issue, _ in snapshot.changed if not issue.item_links],
                 *[issue for issue in snapshot.unchanged if issue.relevance == IssueRelevance.PENDING],
             ]:
+                if issue.relevance_decision == RelevanceDecision.EXCLUDE:
+                    # A person said no; the agent is not asked again. See issue_decisions.
+                    issue.relevance = IssueRelevance.NOT_RELEVANT
+                    continue
                 if issue not in to_evaluate:
                     to_evaluate.append(issue)
             candidates = await self._evaluate(job, to_evaluate)
@@ -374,7 +378,7 @@ class ReleaseNotesPipeline:
                 notes = [n for n in (record.get("notes") or []) if isinstance(n, dict) and n.get("title")]
                 relevant = bool(record.get("relevant")) and bool(notes)
                 reason = (record.get("reason") or "").strip() or None
-                if issue.included_at and not relevant:
+                if issue.relevance_decision == RelevanceDecision.INCLUDE and not relevant:
                     # A person's decision outranks the model's: see JobJiraIssue.included_at.
                     notes = notes or [self._note_from_issue(issue)]
                     relevant = True
@@ -390,7 +394,7 @@ class ReleaseNotesPipeline:
                     })
             # Anything the model skipped stays pending so a person can see it was not judged.
             for issue in batch:
-                if issue.relevance == IssueRelevance.PENDING and issue.included_at:
+                if issue.relevance == IssueRelevance.PENDING and issue.relevance_decision == RelevanceDecision.INCLUDE:
                     issue.relevance = IssueRelevance.RELEVANT
                     issue.relevance_reason = "Included by a person"
                     candidates.append({**self._note_from_issue(issue), "issue_keys": [issue.issue_key]})

@@ -212,7 +212,7 @@ const HANDLE_WIDTH = 12;
               @if (rightPane === 'item' && selectedItemId) {
                 <app-workspace-item-detail [jobId]="job.id" [itemId]="selectedItemId" [groups]="groupNames" [disabled]="!editable"
                                            (updated)="onItemUpdated($event)" (closed)="rightPane = 'chat'"
-                                           (askAgent)="askAgent($event)">
+                                           (askAgent)="askAgent($event)" (excluded)="reload()">
                 </app-workspace-item-detail>
               } @else {
                 <app-workspace-chat [jobId]="job.id" [selectedItem]="selectedItem" [agentName]="instructionSet?.writer_agent_name || null"
@@ -599,6 +599,11 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
 
   onChatChanged(response: ChatSendResponse): void {
     this.reload();
+    if (response.run_started) {
+      // The agent included issues; the run writing their notes has started. reload() fetches
+      // the job, which brings up the running banner; watchRuns() reloads when it finishes.
+      this.snackBar.open('A run is writing notes for the included issues.', 'Close', { duration: 5000 });
+    }
     if (response.changed_item_ids.length === 1 && !this.selectedItemId) {
       this.selectedItemId = response.changed_item_ids[0];
     }

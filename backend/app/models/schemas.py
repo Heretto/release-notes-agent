@@ -350,14 +350,21 @@ class JobIssueResponse(BaseModel):
     in_query: bool = True
     item_ids: List[UUID] = Field(default_factory=list)
     changed_at: Optional[datetime] = None
-    # A person overrode the analysis agent and put this issue in the release notes.
-    included_at: Optional[datetime] = None
-    included_by_email: Optional[str] = None
+    # A person overrode the analysis agent: "include" or "exclude". See JobJiraIssue.
+    relevance_decision: Optional[str] = None
+    decided_by_email: Optional[str] = None
+    decided_at: Optional[datetime] = None
 
 
 class IncludeIssuesRequest(BaseModel):
     """Issues the analysis agent left out that a person wants in the release notes."""
     issue_ids: List[UUID] = Field(..., min_length=1, max_length=200)
+
+
+class ExcludeIssueResponse(BaseModel):
+    issue: JobIssueResponse
+    # Notes the exclusion touched: rejected (it was their only issue) or flagged (it was not).
+    changed_item_ids: List[UUID] = Field(default_factory=list)
 
 
 class ItemHistoryResponse(BaseModel):
@@ -470,6 +477,8 @@ class ChatSendResponse(BaseModel):
     assistant_message: ChatMessageResponse
     changed_item_ids: List[UUID] = Field(default_factory=list)
     topics_changed: bool = False
+    # The chat included issues, which needs a run to write their notes; one has been queued.
+    run_started: bool = False
 
 # Job artifact schemas
 class JobArtifactResponse(BaseModel):

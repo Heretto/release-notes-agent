@@ -124,9 +124,16 @@ export interface JobIssue {
   in_query: boolean;
   item_ids: string[];
   changed_at?: string | null;
-  /** Set when a person put this issue in the notes over the analysis agent's judgement. */
-  included_at?: string | null;
-  included_by_email?: string | null;
+  /** A person overruled the analysis agent: 'include' or 'exclude'. Later runs keep to it. */
+  relevance_decision?: 'include' | 'exclude' | null;
+  decided_by_email?: string | null;
+  decided_at?: string | null;
+}
+
+export interface ExcludeIssueResponse {
+  issue: JobIssue;
+  /** Notes rejected (the issue was their only one) or flagged (it was not). */
+  changed_item_ids: string[];
 }
 
 export interface ItemHistoryEntry {
@@ -239,6 +246,8 @@ export interface ChatSendResponse {
   assistant_message: ChatMessage;
   changed_item_ids: string[];
   topics_changed: boolean;
+  /** The agent included issues, and a run that writes their notes has started. */
+  run_started?: boolean;
 }
 
 export interface JobRequestLog {
@@ -328,6 +337,11 @@ export class JobsService {
 
   getIssues(jobId: string): Observable<JobIssue[]> {
     return this.http.get<JobIssue[]>(`${this.apiUrl}/${jobId}/issues`);
+  }
+
+  /** Take an issue out of the release now; later runs keep it out. */
+  excludeIssue(jobId: string, issueId: string): Observable<ExcludeIssueResponse> {
+    return this.http.post<ExcludeIssueResponse>(`${this.apiUrl}/${jobId}/issues/${issueId}/exclude`, {});
   }
 
   /** Bring left-out issues into the release notes. Starts a run that writes their notes. */

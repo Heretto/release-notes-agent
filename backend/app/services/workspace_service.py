@@ -377,8 +377,8 @@ def issue_to_response(issue: JobJiraIssue) -> JobIssueResponse:
         assignee=issue.assignee, reporter=issue.reporter, jira_created=issue.jira_created,
         jira_updated=issue.jira_updated, relevance=issue.relevance, relevance_reason=issue.relevance_reason,
         in_query=bool(issue.in_query), item_ids=[link.item_id for link in issue.item_links],
-        changed_at=issue.changed_at, included_at=issue.included_at,
-        included_by_email=issue.included_by.email if issue.included_by else None,
+        changed_at=issue.changed_at, relevance_decision=issue.relevance_decision,
+        decided_by_email=issue.decided_by.email if issue.decided_by else None, decided_at=issue.decided_at,
     )
 
 

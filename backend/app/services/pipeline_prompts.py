@@ -42,7 +42,7 @@ def issues_json(issues: Iterable[JobJiraIssue]) -> str:
     records = []
     for issue in issues:
         record = issue_record(issue)
-        if getattr(issue, "included_at", None):
+        if getattr(issue, "relevance_decision", None) == "include":
             record["included_by_person"] = True
         records.append(record)
     return json.dumps(records, indent=1, ensure_ascii=False)

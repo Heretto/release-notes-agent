@@ -28,18 +28,23 @@ Progress is reported on the job (`stage`, `stage_message`) and polled by the UI.
   the person wrote it.
 - A new issue is evaluated and written like a first run.
 - An issue that no longer matches the query is kept (`in_query = false`) and its notes are flagged.
-- An issue a person **included** (below) is always evaluated as relevant.
+- An issue a person **included** (below) is always evaluated as relevant; one a person
+  **excluded** is never shown to the analysis agent again.
 
-`POST /jobs/{id}/issues/include` (`{"issue_ids": [...]}`) brings back issues the analysis
-agent left out. Each one records who included it and when (`included_by_id`, `included_at`),
-is set back to `pending`, and a rerun is queued, since writing a note needs a model and a
-request handler may not call one. In that run the agent sees `"included_by_person": true` on
-the issue and is told the decision is made. The code enforces it too: if the agent still says
-"not relevant" or returns no note, the issue is marked relevant and a candidate note is built
-from its summary and description for the writer. The decision stands for every later run.
-Only issues that still match the query and have no note can be included.
+A person can overrule the analysis agent either way (`job_jira_issues.relevance_decision`,
+with `decided_by_id`/`decided_at`; logic in `app/services/issue_decisions.py`):
 
-Topics are re-assembled afterwards with the job's current chunking strategy.
+- `POST /jobs/{id}/issues/include` (`{"issue_ids": [...]}`) brings back issues with no note.
+  Each is set back to `pending` and a rerun is queued, since writing a note needs a model and a
+  request handler may not call one. The agent sees `"included_by_person": true` and is told the
+  decision is made; if it still says "not relevant" or writes no note, the issue is marked
+  relevant anyway and a candidate note is drafted from its summary and description. Only
+  issues that still match the query and have no note can be included.
+- `POST /jobs/{id}/issues/{issue_id}/exclude` takes an issue out at once. It is unlinked from
+  its notes; a note left with no issue is rejected (not deleted), one with other issues is
+  flagged; topics are reassembled.
+- The workspace chat has the same two actions as tools (`include_issues`, `exclude_issue`).
+  Including from chat queues the run after the agent's reply (`run_started` in the response).
 
 ## Workspace
 
@@ -48,8 +53,9 @@ rename; the old paths still redirect). The REST API keeps its `/jobs` prefix:
 
 - Left: the notes, grouped, with status and attention badges. Clicking a note highlights it in the
   rendered topic and opens its details. Below them, **Not in the release notes** lists the
-  issues that have no note, with the agent's reason. Ticking some and choosing *Include and
-  write notes* calls the include endpoint above.
+  issues that have no note, with the agent's reason (or who excluded them). Ticking some and
+  choosing *Include and write notes* calls the include endpoint above. In Details → Jira, each
+  of the note's issues has an *Exclude* button.
 - Centre: the assembled topic(s), rendered with `<hop-dita-content>` (server-side
   `DitaRenderer`), or the raw XML. A chunking selector re-splits the notes into topics.
 - Right: `Chat | Details`. Chat talks to the writer agent; Details shows the selected note —
@@ -58,7 +64,7 @@ rename; the old paths still redirect). The REST API keeps its `/jobs` prefix:
   then tabs for `Jira`, `DITA` and `History`.
 
 The chat agent edits through tools (`update_note`, `set_note_status`, `move_note`,
-`reorganize_topics`, `create_note`, `read_issue`), so every change it makes is a recorded,
+`reorganize_topics`, `create_note`, `read_issue`, `include_issues`, `exclude_issue`), so every change it makes is a recorded,
 reversible history event on the affected note.
 
 ## Instruction set

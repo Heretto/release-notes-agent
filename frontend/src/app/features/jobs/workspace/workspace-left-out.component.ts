@@ -27,11 +27,11 @@ import { JobIssue } from '../../../core/services/jobs.service';
           <span class="muted">{{ leftOut.length }}</span>
         </button>
         @if (open) {
-          <p class="muted hint">Issues the analysis agent left out. Include one to have a note written for it.</p>
+          <p class="muted hint">Issues left out by the analysis agent or excluded by a person. Include one to have a note written for it.</p>
           @for (issue of leftOut; track issue.id) {
-            <div class="issue-row" [class.waiting]="!!issue.included_at">
+            <div class="issue-row" [class.waiting]="issue.relevance_decision === 'include'">
               <mat-checkbox [checked]="selected.has(issue.id)" (change)="toggle(issue.id)"
-                            [disabled]="disabled || !!issue.included_at"
+                            [disabled]="disabled || issue.relevance_decision === 'include'"
                             [attr.aria-label]="'Include ' + issue.issue_key"></mat-checkbox>
               <div class="issue-main">
                 <div class="issue-line">
@@ -42,10 +42,15 @@ import { JobIssue } from '../../../core/services/jobs.service';
                   }
                   <span class="issue-summary">{{ issue.summary }}</span>
                 </div>
-                @if (issue.included_at) {
+                @if (issue.relevance_decision === 'include') {
                   <div class="muted reason">
                     <mat-icon class="mini-icon">schedule</mat-icon>
-                    Included{{ issue.included_by_email ? ' by ' + issue.included_by_email : '' }}; its note is written on the next run.
+                    Included{{ issue.decided_by_email ? ' by ' + issue.decided_by_email : '' }}; its note is written on the next run.
+                  </div>
+                } @else if (issue.relevance_decision === 'exclude') {
+                  <div class="muted reason">
+                    <mat-icon class="mini-icon">block</mat-icon>
+                    Excluded{{ issue.decided_by_email ? ' by ' + issue.decided_by_email : '' }}.
                   </div>
                 } @else if (issue.relevance === 'pending') {
                   <div class="muted reason">Not judged yet.</div>

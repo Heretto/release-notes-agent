@@ -23,10 +23,11 @@ from hop_core import dtd_sets
 from hop_core.dita import DitaValidator
 
 from app.models.database import (
-    ChunkingStrategy, HistoryEvent, ItemStatus, Job, ReleaseNoteChatMessage, ReleaseNoteItem,
+    ChunkingStrategy, HistoryEvent, ItemStatus, Job, RelevanceDecision, ReleaseNoteChatMessage, ReleaseNoteItem,
     ReleaseNoteItemIssue,
 )
 from app.models.schemas import ChatSendResponse
+from app.services import issue_decisions
 from app.services.agents import AgentUnavailable, resolve_agent
 from app.services.pipeline_prompts import FRAGMENT_FORMAT, house_style, issue_record
 from app.services.topic_assembler import FragmentError, Layout, coerce_fragment
@@ -96,6 +97,18 @@ TOOLS: List[ToolSpec] = [
            "heading": {"type": "string",
                        "description": "A few words naming the rule (optional); today's date is used otherwise."}},
           ["rule"]),
+    _tool("exclude_issue",
+          "Take a Jira issue out of this release: it gets no note now or on any later run. A note "
+          "that came only from it is rejected (it can be restored by setting its status again); a "
+          "note with other issues too is flagged for a check. Only when the person asks for it.",
+          {"issue_key": {"type": "string", "description": "The Jira key, e.g. PROJ-123."}},
+          ["issue_key"]),
+    _tool("include_issues",
+          "Bring Jira issues that have no note into the release notes — ones the analysis was wrong "
+          "to leave out, or that a person excluded earlier. Their notes are written by a run that "
+          "starts after your reply; you cannot write them in this turn. Only when the person asks.",
+          {"issue_keys": {"type": "array", "items": {"type": "string"}, "minItems": 1}},
+          ["issue_keys"]),
     _tool("reorganize_topics",
           "Re-split the notes into DITA topics: 'single' (one topic), 'by_group' (one per group), "
           "'by_component' (one per Jira component).",
@@ -124,6 +137,8 @@ class WorkspaceChat:
         self.topics_changed = False
         self.actions: List[Dict[str, Any]] = []
         self._requested_strategy: Optional[str] = None
+        # Set when the agent includes issues; the chat route queues the run that writes them.
+        self.run_requested = False
 
     # ── Public ───────────────────────────────────────────────────────────────────────
 
@@ -207,6 +222,16 @@ class WorkspaceChat:
                 f"- {item.fragment_id} | {item.group_name or '(no group)'} | {item.status}{flag} | "
                 f"{item.title} — {_short(item.summary, 160)} [{keys}]"
             )
+        left_out = [i for i in sorted(job.issues, key=lambda i: i.issue_key)
+                    if i.in_query and not i.item_links]
+        left_out_lines = []
+        for issue in left_out[:60]:
+            why = ("excluded by a person" if issue.relevance_decision == "exclude"
+                   else "included by a person; its note is written on the next run" if issue.relevance_decision == "include"
+                   else issue.relevance_reason or "not judged")
+            left_out_lines.append(f"- {issue.issue_key} | {_short(issue.summary, 120)} | {_short(why, 160)}")
+        if len(left_out) > 60:
+            left_out_lines.append(f"- … and {len(left_out) - 60} more; use read_issue for any key")
         selected_block = ""
         if selected is not None:
             selected_block = (
@@ -226,7 +251,11 @@ Groups in order: {', '.join(groups) if groups else '(none yet)'}.
 
 ## Notes (id | group | status | headline — summary [Jira issues])
 
-{chr(10).join(lines) if lines else '(no notes yet)'}{selected_block}
+{chr(10).join(lines) if lines else '(no notes yet)'}
+
+## Issues in this release with no note (key | summary | why)
+
+{chr(10).join(left_out_lines) if left_out_lines else '(none: every issue has a note)'}{selected_block}
 
 ## How to work
 
@@ -239,6 +268,12 @@ Groups in order: {', '.join(groups) if groups else '(none yet)'}.
   facts true to its Jira issues, and send the COMPLETE fragment to update_note.
 - Statuses: draft, review, approved, rejected (rejected notes are left out of the output).
 - When asked to split or reorganize the release notes into topics, use reorganize_topics.
+- Whether an issue belongs in the release at all is the person's call, and it sticks: later
+  runs keep to it. Use include_issues or exclude_issue only when the person asks for that
+  (e.g. "PROJ-12 isn't internal, add it", "drop PROJ-40 from the release"); if they only
+  question a note, ask before excluding its issue. Rejecting a note is not the same thing: a
+  rejected note's issue is still in the release. After include_issues, say that a run is
+  writing the notes and the workspace is read-only until it finishes.
 
 ## Feedback and memory
 
@@ -505,6 +540,46 @@ never ask about something you have already been told to remember.
             f"Added to your memory under '{heading}'. It will apply to every release you write "
             "from now on."
         )
+
+    def _tool_exclude_issue(self, args: dict) -> str:
+        issue = issue_decisions.find_issue(self.job, args.get("issue_key", ""))
+        if issue is None:
+            self._log("exclude_issue", args, False, "no such issue")
+            return f"{args.get('issue_key')} is not part of this release."
+        if issue.relevance_decision == RelevanceDecision.EXCLUDE:
+            self._log("exclude_issue", args, True, "already excluded", f"{issue.issue_key} was already excluded")
+            return f"{issue.issue_key} is already excluded."
+        outcome = issue_decisions.exclude_issue(self.db, issue, self.user_id, actor="agent")
+        self.changed_items.update(item.id for item in outcome.changed)
+        self.topics_changed = True
+        parts = []
+        if outcome.rejected:
+            parts.append("rejected " + ", ".join(f"“{i.title}”" for i in outcome.rejected))
+        if outcome.flagged:
+            parts.append("flagged " + ", ".join(f"“{i.title}”" for i in outcome.flagged) + " (they have other issues too)")
+        detail = "; ".join(parts) or "it had no notes"
+        self._log("exclude_issue", args, True, detail, f"Excluded {issue.issue_key} from the release")
+        return f"Excluded {issue.issue_key} from the release: {detail}."
+
+    def _tool_include_issues(self, args: dict) -> str:
+        keys = [str(k) for k in (args.get("issue_keys") or []) if str(k).strip()]
+        issues, unknown = [], []
+        for key in keys:
+            issue = issue_decisions.find_issue(self.job, key)
+            (issues if issue is not None else unknown).append(issue or key)
+        if unknown or not issues:
+            self._log("include_issues", args, False, "unknown issues")
+            return f"Not part of this release: {', '.join(unknown) or '(no keys given)'}. Nothing was included."
+        try:
+            issue_decisions.include_issues(self.db, issues, self.user_id)
+        except issue_decisions.IssueDecisionError as exc:
+            self._log("include_issues", args, False, str(exc))
+            return f"{exc} Nothing was included."
+        self.run_requested = True
+        listed = ", ".join(i.issue_key for i in issues)
+        self._log("include_issues", args, True, listed, f"Included {listed}; a run will write their notes")
+        return (f"Included {listed}. A run starts after your reply and writes their notes; the "
+                "workspace is read-only until it finishes.")
 
     def _tool_reorganize_topics(self, args: dict) -> str:
         strategy = (args.get("strategy") or "").strip().lower()

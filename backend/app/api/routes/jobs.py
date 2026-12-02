@@ -18,12 +18,12 @@ from app.api.dependencies import CurrentUserContext, get_current_active_user_wit
 from app.config import get_settings
 from app.core.security import decrypt_credentials
 from app.models.database import (
-    ChunkingStrategy, Credential, CredentialType, HistoryEvent, InstructionSet, IssueRelevance, ItemStatus, Job,
+    ChunkingStrategy, Credential, CredentialType, HistoryEvent, InstructionSet, ItemStatus, Job,
     JobArtifact, JobRequest, JobStatus, JobTrigger,
     ReleaseNoteItem, ReleaseNoteItemComment, ReleaseNoteTopic, User, get_db, user_organizations,
 )
 from app.models.schemas import (
-    ChatMessageResponse, ChatSendRequest, ChatSendResponse, IncludeIssuesRequest, ItemCommentCreate, ItemCommentResponse,
+    ChatMessageResponse, ChatSendRequest, ChatSendResponse, ExcludeIssueResponse, IncludeIssuesRequest, ItemCommentCreate, ItemCommentResponse,
     ItemCommentUpdate,
     JiraPreviewRequest, JiraPreviewResponse, JobArtifactResponse, JobCreate, JobIssueResponse, JobResponse,
     JobStatusEnum, JobUpdate, ReassembleRequest, ReleaseNoteItemDetailResponse, ReleaseNoteItemResponse,
@@ -32,6 +32,7 @@ from app.models.schemas import (
 from hop_core import dtd_sets
 from hop_core.dita import DitaValidator
 
+from app.services import issue_decisions
 from app.services.job_orchestrator import JobOrchestrator
 from app.services.jql_variables import RELEASE_VARIABLE, query_for_job, release_query, resolve as resolve_jql
 from app.services.topic_assembler import FragmentError, safe_dita_filename
@@ -485,11 +486,8 @@ async def include_issues(
 ):
     """Put issues the analysis agent left out back into the release notes, and run.
 
-    The decision is stored on each issue (`included_by_id`/`included_at`) and outranks the
-    agent's on every later evaluation, so a rerun cannot drop the issue again. Writing the
-    note needs a model, and nothing in a request handler may call one, so this starts a run:
-    the issue is set back to pending, which is what puts it in front of the analysis agent,
-    and everything else in the release behaves as in any rerun.
+    See app.services.issue_decisions: the decision is stored and outranks the agent from
+    now on; writing the note needs a model, so this queues a run.
     """
     job = _get_job(job_id, context, db)
     _require_idle(job)
@@ -498,21 +496,37 @@ async def include_issues(
     if missing:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail=f"Not an issue in this release: {', '.join(missing[:5])}")
-    issues = [by_id[i] for i in dict.fromkeys(body.issue_ids)]
-    for issue in issues:
-        if not issue.in_query:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                                detail=f"{issue.issue_key} no longer matches the release's query, so a run would not see it.")
-        if issue.item_links:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                                detail=f"{issue.issue_key} already has a note in this release.")
-    now = datetime.now(timezone.utc)
-    for issue in issues:
-        issue.included_by_id = context.user.id
-        issue.included_at = now
-        issue.relevance = IssueRelevance.PENDING
+    try:
+        issue_decisions.include_issues(db, [by_id[i] for i in dict.fromkeys(body.issue_ids)], context.user.id)
+    except issue_decisions.IssueDecisionError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     _queue_run(job, background_tasks, db)
     return job_to_response(job)
+
+
+@router.post("/{job_id}/issues/{issue_id}/exclude", response_model=ExcludeIssueResponse)
+async def exclude_issue(
+    job_id: UUID,
+    issue_id: UUID,
+    context: CurrentUserContext = Depends(get_current_active_user_with_org),
+    db: Session = Depends(get_db),
+):
+    """Take an issue out of the release: no note now, and none on any later run.
+
+    A note that came only from this issue is rejected (not deleted); one with other issues
+    is flagged. See app.services.issue_decisions.
+    """
+    job = _get_job(job_id, context, db)
+    _require_idle(job)
+    issue = next((i for i in job.issues if i.id == issue_id), None)
+    if issue is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not an issue in this release")
+    outcome = issue_decisions.exclude_issue(db, issue, context.user.id)
+    _reassemble(db, job)
+    db.commit()
+    db.refresh(issue)
+    return ExcludeIssueResponse(issue=issue_to_response(issue), changed_item_ids=[i.id for i in outcome.changed])
 
 
 @router.get("/{job_id}/items", response_model=List[ReleaseNoteItemResponse])
@@ -896,16 +910,23 @@ async def list_chat_messages(
 async def send_chat_message(
     job_id: UUID,
     data: ChatSendRequest,
+    background_tasks: BackgroundTasks,
     context: CurrentUserContext = Depends(get_current_active_user_with_org),
     db: Session = Depends(get_db),
 ):
     """Ask the writer agent to change or explain the release notes."""
     job = _get_job(job_id, context, db)
     _require_idle(job)
+    chat = WorkspaceChat(db, job, context.user.id)
     try:
-        return await WorkspaceChat(db, job, context.user.id).send(data.message, data.selected_item_id)
+        response = await chat.send(data.message, data.selected_item_id)
     except ChatUnavailable as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    if chat.run_requested:
+        # The agent included issues; their notes need a run, which a chat turn cannot be.
+        _queue_run(job, background_tasks, db)
+        response.run_started = True
+    return response
 
 
 @router.delete("/{job_id}/chat")
