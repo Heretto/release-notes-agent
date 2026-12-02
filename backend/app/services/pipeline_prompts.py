@@ -39,7 +39,13 @@ def issue_record(issue: JobJiraIssue, description_limit: int = 1800, comment_lim
 
 
 def issues_json(issues: Iterable[JobJiraIssue]) -> str:
-    return json.dumps([issue_record(i) for i in issues], indent=1, ensure_ascii=False)
+    records = []
+    for issue in issues:
+        record = issue_record(issue)
+        if getattr(issue, "included_at", None):
+            record["included_by_person"] = True
+        records.append(record)
+    return json.dumps(records, indent=1, ensure_ascii=False)
 
 
 # ── Stage 2: evaluate ────────────────────────────────────────────────────────────────
@@ -54,7 +60,11 @@ administrators, integrators) need to know about. Internal refactors, test-only w
 tooling changes, duplicate or abandoned tickets, and work that does not change what a user can
 see or do are NOT relevant. A single issue can contain several user-facing changes — list each
 one separately. Several notes may come from one issue; never invent changes the issue does
-not describe.{guidance_block}
+not describe.
+
+An issue marked "included_by_person": true was left out of these release notes earlier, and a
+person has since decided that it belongs in them. That decision is made: mark it relevant and
+write its note(s) from what the issue describes, even if it looks internal to you.{guidance_block}
 
 ## Output
 

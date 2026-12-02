@@ -350,6 +350,15 @@ class JobIssueResponse(BaseModel):
     in_query: bool = True
     item_ids: List[UUID] = Field(default_factory=list)
     changed_at: Optional[datetime] = None
+    # A person overrode the analysis agent and put this issue in the release notes.
+    included_at: Optional[datetime] = None
+    included_by_email: Optional[str] = None
+
+
+class IncludeIssuesRequest(BaseModel):
+    """Issues the analysis agent left out that a person wants in the release notes."""
+    issue_ids: List[UUID] = Field(..., min_length=1, max_length=200)
+
 
 class ItemHistoryResponse(BaseModel):
     id: UUID

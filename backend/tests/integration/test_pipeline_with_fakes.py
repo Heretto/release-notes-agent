@@ -339,3 +339,91 @@ def test_a_release_with_nothing_to_report_gets_an_entry_until_it_has_notes(db, s
     assert job.status.value == "completed", job.error_message
     assert [i for i in job.items if i.kind == ItemKind.NOTHING_TO_REPORT] == []
     assert "no end-user updates" not in job.topics[0].dita_content
+
+
+def test_an_issue_a_person_includes_gets_a_note_and_keeps_it(db, seeded_job):
+    """The analysis agent can be wrong about an issue being internal. A person including it
+    outranks the agent — on the run that follows and on every later one."""
+    from datetime import datetime, timezone
+    from app.models.database import IssueRelevance
+
+    agent = FakeAgent()  # judges anything with "refactor" in its summary not relevant, every time
+    tickets = [_ticket("T-1", "Faster search", "Search got faster"),
+               _ticket("T-2", "Refactor the export queue", "Exports no longer time out on big maps")]
+    job = _run(db, seeded_job.id, tickets, agent)
+    assert job.status.value == "completed", job.error_message
+    t2 = next(i for i in job.issues if i.issue_key == "T-2")
+    assert t2.relevance == IssueRelevance.NOT_RELEVANT and not t2.item_links
+
+    # What POST /jobs/{id}/issues/include does before it queues the run.
+    t2.included_by_id = seeded_job.user_id
+    t2.included_at = datetime.now(timezone.utc)
+    t2.relevance = IssueRelevance.PENDING
+    db.commit()
+
+    seen: List[str] = []
+
+    @dataclass
+    class Recording(FakeAgent):
+        async def run(self, instructions, input_text="", max_tokens=None, temperature=None):
+            if "deciding what belongs in the release notes" in instructions or "reviewing Jira issues" in instructions:
+                seen.append(input_text)
+            return await super().run(instructions, input_text, max_tokens, temperature)
+
+    job = _run(db, seeded_job.id, tickets, Recording())
+    assert job.status.value == "completed", job.error_message
+    assert len(seen) == 1 and '"included_by_person": true' in seen[0] and '"T-1"' not in seen[0]
+    t2 = next(i for i in job.issues if i.issue_key == "T-2")
+    assert t2.relevance == IssueRelevance.RELEVANT
+    assert t2.relevance_reason.startswith("Included by a person")
+    assert len(t2.item_links) == 1
+    note = t2.item_links[0].item
+    assert note.title == "Refactor the export queue"  # the agent wrote none, so it came from the issue
+    assert note.fragment_id in job.topics[0].dita_content
+
+    # The issue changes in Jira: it is rewritten like any other note, not judged out again.
+    tickets[1] = _ticket("T-2", "Refactor the export queue", "Exports no longer time out, even on huge maps")
+    job = _run(db, seeded_job.id, tickets, agent)
+    assert job.status.value == "completed", job.error_message
+    t2 = next(i for i in job.issues if i.issue_key == "T-2")
+    assert t2.relevance == IssueRelevance.RELEVANT and len(t2.item_links) == 1
+
+
+def test_the_include_route_records_the_decision_and_queues_a_run(db, seeded_job):
+    from types import SimpleNamespace
+    from fastapi import BackgroundTasks, HTTPException
+    from app.api.routes.jobs import include_issues
+    from app.models.database import IssueRelevance, JobStatus, User
+    from app.models.schemas import IncludeIssuesRequest
+
+    job = _run(db, seeded_job.id, [_ticket("T-1", "Faster search", "Search got faster"),
+                                   _ticket("T-2", "Refactor the cache", "internal")], FakeAgent())
+    t1, t2 = sorted(job.issues, key=lambda i: i.issue_key)
+    user = db.get(User, job.user_id)
+    context = SimpleNamespace(user=user, organization_id=job.organization_id)
+
+    def include(*ids):
+        tasks = BackgroundTasks()
+        result = asyncio.run(include_issues(job.id, IncludeIssuesRequest(issue_ids=list(ids)), tasks, context, db))
+        return result, tasks
+
+    with pytest.raises(HTTPException) as refused:
+        include(uuid.uuid4())
+    assert refused.value.status_code == 404
+    with pytest.raises(HTTPException) as refused:
+        include(t1.id)  # already has a note
+    assert refused.value.status_code == 400
+
+    job.status = JobStatus.RUNNING
+    db.commit()
+    with pytest.raises(HTTPException) as refused:
+        include(t2.id)
+    assert refused.value.status_code == 409
+    job.status = JobStatus.COMPLETED
+    db.commit()
+
+    result, tasks = include(t2.id)
+    db.refresh(t2)
+    assert t2.included_by_id == user.id and t2.included_at is not None
+    assert t2.relevance == IssueRelevance.PENDING
+    assert result.status == "pending" and len(tasks.tasks) == 1

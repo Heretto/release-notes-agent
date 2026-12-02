@@ -124,6 +124,9 @@ export interface JobIssue {
   in_query: boolean;
   item_ids: string[];
   changed_at?: string | null;
+  /** Set when a person put this issue in the notes over the analysis agent's judgement. */
+  included_at?: string | null;
+  included_by_email?: string | null;
 }
 
 export interface ItemHistoryEntry {
@@ -325,6 +328,11 @@ export class JobsService {
 
   getIssues(jobId: string): Observable<JobIssue[]> {
     return this.http.get<JobIssue[]>(`${this.apiUrl}/${jobId}/issues`);
+  }
+
+  /** Bring left-out issues into the release notes. Starts a run that writes their notes. */
+  includeIssues(jobId: string, issueIds: string[]): Observable<Job> {
+    return this.http.post<Job>(`${this.apiUrl}/${jobId}/issues/include`, { issue_ids: issueIds });
   }
 
   getItems(jobId: string): Observable<ReleaseNoteItem[]> {

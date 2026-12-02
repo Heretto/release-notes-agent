@@ -102,6 +102,17 @@ stamps it with the note's `fragment_id` and `outputclass="release-note"` — the
 preview maps rendered DITA back to a note through exactly that pair, so every layout
 must keep doing it.
 
+**A person can overrule the analysis agent's "not relevant".** The workspace lists the
+release's issues that have no note ("Not in the release notes"), and including one calls
+`POST /jobs/{id}/issues/include`. That stores the decision on the issue snapshot
+(`job_jira_issues.included_by_id`/`included_at`, migration `add_issue_included_by`), resets
+its relevance to `pending` and queues a run, because the note needs a model. `_evaluate`
+tells the agent about it (`"included_by_person": true`) and then enforces it: an included
+issue is relevant whatever the agent says, and if the agent writes no note, one is
+drafted from the issue (`_note_from_issue`) for the writer. The decision is stored rather than
+applied once because a later change to the issue in Jira sends it back through evaluation,
+and the agent would only leave it out again.
+
 **Chat feedback can become the writer agent's standing memory.** The workspace chat has a
 `remember` tool that appends to `agents.feedback_memory` — hop-core's own field, written in
 the same `### heading` shape its `POST /agents/{id}/memory` route uses — and hop-core feeds

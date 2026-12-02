@@ -18,12 +18,13 @@ from app.api.dependencies import CurrentUserContext, get_current_active_user_wit
 from app.config import get_settings
 from app.core.security import decrypt_credentials
 from app.models.database import (
-    ChunkingStrategy, Credential, CredentialType, HistoryEvent, InstructionSet, ItemStatus, Job,
+    ChunkingStrategy, Credential, CredentialType, HistoryEvent, InstructionSet, IssueRelevance, ItemStatus, Job,
     JobArtifact, JobRequest, JobStatus, JobTrigger,
     ReleaseNoteItem, ReleaseNoteItemComment, ReleaseNoteTopic, User, get_db, user_organizations,
 )
 from app.models.schemas import (
-    ChatMessageResponse, ChatSendRequest, ChatSendResponse, ItemCommentCreate, ItemCommentResponse, ItemCommentUpdate,
+    ChatMessageResponse, ChatSendRequest, ChatSendResponse, IncludeIssuesRequest, ItemCommentCreate, ItemCommentResponse,
+    ItemCommentUpdate,
     JiraPreviewRequest, JiraPreviewResponse, JobArtifactResponse, JobCreate, JobIssueResponse, JobResponse,
     JobStatusEnum, JobUpdate, ReassembleRequest, ReleaseNoteItemDetailResponse, ReleaseNoteItemResponse,
     ReleaseNoteItemUpdate, ReleaseNoteTopicResponse,
@@ -472,6 +473,46 @@ async def list_job_issues(
 ):
     job = _get_job(job_id, context, db)
     return [issue_to_response(i) for i in sorted(job.issues, key=lambda i: i.issue_key)]
+
+
+@router.post("/{job_id}/issues/include", response_model=JobResponse)
+async def include_issues(
+    job_id: UUID,
+    body: IncludeIssuesRequest,
+    background_tasks: BackgroundTasks,
+    context: CurrentUserContext = Depends(get_current_active_user_with_org),
+    db: Session = Depends(get_db),
+):
+    """Put issues the analysis agent left out back into the release notes, and run.
+
+    The decision is stored on each issue (`included_by_id`/`included_at`) and outranks the
+    agent's on every later evaluation, so a rerun cannot drop the issue again. Writing the
+    note needs a model, and nothing in a request handler may call one, so this starts a run:
+    the issue is set back to pending, which is what puts it in front of the analysis agent,
+    and everything else in the release behaves as in any rerun.
+    """
+    job = _get_job(job_id, context, db)
+    _require_idle(job)
+    by_id = {issue.id: issue for issue in job.issues}
+    missing = [str(i) for i in body.issue_ids if i not in by_id]
+    if missing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=f"Not an issue in this release: {', '.join(missing[:5])}")
+    issues = [by_id[i] for i in dict.fromkeys(body.issue_ids)]
+    for issue in issues:
+        if not issue.in_query:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                                detail=f"{issue.issue_key} no longer matches the release's query, so a run would not see it.")
+        if issue.item_links:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                                detail=f"{issue.issue_key} already has a note in this release.")
+    now = datetime.now(timezone.utc)
+    for issue in issues:
+        issue.included_by_id = context.user.id
+        issue.included_at = now
+        issue.relevance = IssueRelevance.PENDING
+    _queue_run(job, background_tasks, db)
+    return job_to_response(job)
 
 
 @router.get("/{job_id}/items", response_model=List[ReleaseNoteItemResponse])

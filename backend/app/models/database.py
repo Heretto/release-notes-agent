@@ -276,6 +276,11 @@ class JobJiraIssue(Base):
     relevance_reason = Column(Text, nullable=True)
     # False once a rerun's query no longer returns the issue. Kept so its notes keep their source.
     in_query = Column(Boolean, nullable=False, default=True, server_default="true")
+    # Set when a person brings back an issue the analysis agent left out. A standing decision:
+    # every later evaluation of this issue treats it as relevant, so a rerun cannot quietly
+    # drop it again. See JobIssueResponse.included_by_email.
+    included_by_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    included_at = Column(DateTime(timezone=True), nullable=True)
 
     first_seen_at = Column(DateTime(timezone=True), server_default=func.now())
     last_seen_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -283,6 +288,7 @@ class JobJiraIssue(Base):
 
     job = relationship("Job", back_populates="issues")
     item_links = relationship("ReleaseNoteItemIssue", back_populates="issue", cascade="all, delete-orphan")
+    included_by = relationship("User", foreign_keys=[included_by_id])
 
 
 class ReleaseNoteItem(Base):

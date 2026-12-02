@@ -267,6 +267,9 @@ type StepState = 'done' | 'current' | 'pending' | 'failed';
                               <span class="hop-status-chip hop-status-chip-completed">{{ issue.item_ids.length }} note{{ issue.item_ids.length === 1 ? '' : 's' }}</span>
                             } @else if (issue.relevance === 'not_relevant') {
                               <span class="hop-status-chip" [matTooltip]="issue.relevance_reason || ''">Not user-facing</span>
+                            } @else if (issue.included_at) {
+                              <span class="hop-status-chip hop-status-chip-pending"
+                                    [matTooltip]="'Included by ' + (issue.included_by_email || 'a person') + '; its note is written on the next run'">Included</span>
                             } @else {
                               <span class="hop-status-chip hop-status-chip-pending">Pending</span>
                             }
