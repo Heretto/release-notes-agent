@@ -104,5 +104,5 @@ def test_layout_guidance_is_what_the_stages_read() -> None:
     from types import SimpleNamespace
     from app.services.topic_assembler import Layout
 
-    stored = SimpleNamespace(layout={"mode": "structured", "guidance": GUIDANCE})
+    stored = SimpleNamespace(layout={"guidance": GUIDANCE})
     assert Layout.of(stored).guidance == GUIDANCE
