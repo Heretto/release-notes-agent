@@ -708,11 +708,12 @@ class ReleaseNotesPipeline:
     # ── Stage 6/7: assemble and publish ──────────────────────────────────────────────
 
     async def _settle_topic_structure(self, job: Job) -> None:
-        """In the agent layout mode, decide this release's topic template — once.
+        """Turn the output guidance into this release's topic template — once.
 
         Kept on the job so every later assembly of this release uses the same shape, and so
         nothing has to call a model from inside a request. A failure is not fatal: the
-        release assembles with the structured options instead, and says so in the log.
+        release assembles in the default shape instead, and says so in the log. So does a set
+        with no output guidance.
         """
         layout = Layout.of(self.instruction_set)
         if layout.mode != "agent" or not layout.guidance.strip():

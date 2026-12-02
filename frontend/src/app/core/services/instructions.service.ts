@@ -88,51 +88,21 @@ export class InstructionsService {
   }
 }
 
-/** One Jira release (fix version) an instruction set in "releases" mode can run on. */
-/** How an instruction set lays its topics out. Only the structured mode exists so far. */
-export interface StructuredLayout {
-  group_heading: 'section' | 'paragraph' | 'none';
-  notes_wrapper: 'none' | 'ul' | 'ol';
-  note_element: 'div' | 'li';
-  shortdesc: 'omit' | 'empty' | 'text';
-  shortdesc_text: string;
-}
-
-export type LayoutMode = 'structured' | 'template' | 'agent';
-
+/**
+ * How an instruction set's output is laid out: one description, `guidance`. Organize reads
+ * it for group names and order, the writer for how a note is formatted, and an agent turns
+ * it into the topic template once per release. "Describe it" ('agent') is the only mode;
+ * the server always reports it. The removed modes' settings (`structured`, `template`) are
+ * still stored and sent back untouched, so a rollback loses nothing — nothing reads them.
+ */
 export interface TopicLayout {
-  mode: LayoutMode;
-  /**
-   * The output described in words, in every mode: organize reads it for group names and
-   * order, the writer for how a note is formatted, and in 'agent' mode an agent turns it
-   * into a template once per release. Tone and voice belong to the writer agent instead.
-   */
+  mode: 'agent';
   guidance: string;
-  structured: StructuredLayout;
-  /** A DITA topic with rn-group / rn-notes markers. */
-  template: { dita: string };
+  structured?: Record<string, unknown>;
+  template?: { dita: string };
 }
 
-/** Offered when someone switches to template mode with nothing written yet. */
-export const STARTER_TEMPLATE = `<topic id="release-notes">
-  <title>{title}</title>
-  <shortdesc/>
-  <body>
-    <section outputclass="rn-group">
-      <p><b>{group}</b></p>
-      <ul outputclass="rn-notes"/>
-    </section>
-  </body>
-</topic>`;
-
-export const DEFAULT_LAYOUT: StructuredLayout = {
-  group_heading: 'section',
-  notes_wrapper: 'none',
-  note_element: 'div',
-  shortdesc: 'omit',
-  shortdesc_text: ''
-};
-
+/** One Jira release (fix version) an instruction set in "releases" mode can run on. */
 export interface JiraRelease {
   id: string;
   name: string;

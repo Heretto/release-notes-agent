@@ -396,7 +396,7 @@ def note_element(item: ReleaseNoteItem, tag: str = "div") -> etree._Element:
 class Layout:
     """The resolved layout. See schemas.TopicLayout for what each field means."""
 
-    mode: str = "structured"
+    mode: str = "agent"
     template: str = ""
     guidance: str = ""
     group_heading: str = "section"
@@ -407,32 +407,20 @@ class Layout:
 
     @classmethod
     def of(cls, instruction_set) -> "Layout":
-        """The layout an instruction set asks for, falling back to today's shape.
+        """The layout an instruction set asks for: its output guidance, in "Describe it" mode.
 
-        Anything unreadable gives the default rather than raising: a release that cannot be
-        assembled is worse than one assembled the old way, and the editor validates on save.
+        That is the only mode now. A stored `mode`, `structured` or `template` — left over
+        from the removed "Choose a pattern" and "Write a DITA template" options — is
+        ignored, so a set saved in one of them cannot keep its old rigid shape with no way
+        to see or change it in the editor. The fields above other than `guidance` are the
+        fallback shape for a release whose template was never settled (before its first
+        run, with no guidance, or when the template agent failed). Anything unreadable gives
+        the default rather than raising.
         """
         stored = getattr(instruction_set, "layout", None) or {}
         if not isinstance(stored, dict):
             return cls()
-        options = stored.get("structured") or {}
-        if not isinstance(options, dict):
-            options = {}
-        template = (stored.get("template") or {}) if isinstance(stored.get("template"), dict) else {}
-        mode = stored.get("mode") if stored.get("mode") in ("structured", "template", "agent") else "structured"
-
-        fields = {f.name for f in dataclasses.fields(cls)} - {"mode", "template", "guidance"}
-        resolved = cls(
-            mode=mode,
-            template=str(template.get("dita") or ""),
-            guidance=str(stored.get("guidance") or ""),
-            **{k: v for k, v in options.items() if k in fields and isinstance(v, str)},
-        )
-        # A template mode with no template cannot build anything; the schema refuses to
-        # store that, but a hand-edited row should degrade rather than fail every run.
-        if resolved.mode == "template" and not resolved.template.strip():
-            return dataclasses.replace(resolved, mode="structured")
-        return resolved
+        return cls(guidance=str(stored.get("guidance") or ""))
 
 
 def _add_shortdesc(topic: etree._Element, layout: Layout, shortdesc: Optional[str]) -> None:
