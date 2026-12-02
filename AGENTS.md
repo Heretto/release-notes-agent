@@ -102,6 +102,23 @@ stamps it with the note's `fragment_id` and `outputclass="release-note"` — the
 preview maps rendered DITA back to a note through exactly that pair, so every layout
 must keep doing it.
 
+**A person can overrule the analysis agent, in either direction, and it sticks.**
+`job_jira_issues.relevance_decision` (`include`/`exclude`, with `decided_by_id`/`decided_at`;
+migration `add_issue_relevance_decision`) records it, and `app/services/issue_decisions.py`
+is the one implementation — the workspace buttons (`POST /jobs/{id}/issues/include`,
+`POST /jobs/{id}/issues/{issue_id}/exclude`) and the chat tools (`include_issues`,
+`exclude_issue`) all call it, so asking the agent is the same decision as pressing the
+button. It is stored rather than applied once because a change to the issue in Jira sends it
+back through evaluation, and the agent would only decide the same way again. **Include**
+(the "Not in the release notes" list under the notes) needs a model to write the note, so it
+resets the issue to `pending` and a run is queued — by the route, or, for chat, by the chat
+route after the reply (`ChatSendResponse.run_started`). `_evaluate` tells the agent
+(`"included_by_person": true`) and enforces it anyway, drafting a candidate from the issue
+(`_note_from_issue`) if the agent writes none. **Exclude** (the Details pane's Jira tab)
+needs no model and happens at once: the issue is unlinked, a note left with no issue is
+**rejected, not deleted** (recoverable by changing its status), a note with other issues is
+flagged, and topics are reassembled. A run never shows an excluded issue to the agent.
+
 **Chat feedback can become the writer agent's standing memory.** The workspace chat has a
 `remember` tool that appends to `agents.feedback_memory` — hop-core's own field, written in
 the same `### heading` shape its `POST /agents/{id}/memory` route uses — and hop-core feeds

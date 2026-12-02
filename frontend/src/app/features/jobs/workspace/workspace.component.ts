@@ -14,11 +14,12 @@ import { Subscription, interval } from 'rxjs';
 import { switchMap } from 'rxjs/operators';
 import {
   JobsService, Job, ReleaseNoteItem, ReleaseNoteTopic, ChunkingStrategy, CHUNKING_STRATEGIES, ChatSendResponse,
-  ReleaseNoteItemDetail, ItemStatus
+  ReleaseNoteItemDetail, ItemStatus, JobIssue
 } from '../../../core/services/jobs.service';
 import { InstructionsService, InstructionSet } from '../../../core/services/instructions.service';
 import { WorkspaceChatComponent } from './workspace-chat.component';
 import { WorkspaceItemDetailComponent } from './workspace-item-detail.component';
+import { WorkspaceLeftOutComponent } from './workspace-left-out.component';
 import { ShareReviewDialogComponent } from './share-review-dialog.component';
 import { PublishDialogComponent, PublishDialogResult } from './publish-dialog.component';
 
@@ -50,7 +51,7 @@ const HANDLE_WIDTH = 12;
   imports: [
     DatePipe, RouterLink, MatButtonModule, MatIconModule, MatTooltipModule, MatMenuModule,
     MatProgressSpinnerModule, MatButtonToggleModule, MatSnackBarModule, MatDialogModule,
-    HopDitaContentComponent, WorkspaceChatComponent, WorkspaceItemDetailComponent
+    HopDitaContentComponent, WorkspaceChatComponent, WorkspaceItemDetailComponent, WorkspaceLeftOutComponent
   ],
   template: `
     <div class="workspace">
@@ -147,6 +148,9 @@ const HANDLE_WIDTH = 12;
                   }
                 </div>
               }
+              <app-workspace-left-out #leftOut [issues]="issues" [disabled]="!editable"
+                                      (include)="includeIssues($event)">
+              </app-workspace-left-out>
             </div>
           </aside>
 
@@ -208,7 +212,7 @@ const HANDLE_WIDTH = 12;
               @if (rightPane === 'item' && selectedItemId) {
                 <app-workspace-item-detail [jobId]="job.id" [itemId]="selectedItemId" [groups]="groupNames" [disabled]="!editable"
                                            (updated)="onItemUpdated($event)" (closed)="rightPane = 'chat'"
-                                           (askAgent)="askAgent($event)">
+                                           (askAgent)="askAgent($event)" (excluded)="reload()">
                 </app-workspace-item-detail>
               } @else {
                 <app-workspace-chat [jobId]="job.id" [selectedItem]="selectedItem" [agentName]="instructionSet?.writer_agent_name || null"
@@ -295,6 +299,8 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   job: Job | null = null;
   instructionSet: InstructionSet | null = null;
   items: ReleaseNoteItem[] = [];
+  issues: JobIssue[] = [];
+  @ViewChild('leftOut') leftOut?: WorkspaceLeftOutComponent;
   /** Queued for the chat pane; cleared as soon as the chat reports it sent. */
   chatPending: string | null = null;
   topics: ReleaseNoteTopic[] = [];
@@ -500,6 +506,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     const jobId = this.job.id;
     this.busy = true;
     this.jobsService.getItems(jobId).subscribe({ next: items => this.items = items });
+    this.jobsService.getIssues(jobId).subscribe({ next: issues => this.issues = issues });
     this.jobsService.getTopics(jobId).subscribe({
       next: (topics) => {
         this.topics = topics;
@@ -592,6 +599,11 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
 
   onChatChanged(response: ChatSendResponse): void {
     this.reload();
+    if (response.run_started) {
+      // The agent included issues; the run writing their notes has started. reload() fetches
+      // the job, which brings up the running banner; watchRuns() reloads when it finishes.
+      this.snackBar.open('A run is writing notes for the included issues.', 'Close', { duration: 5000 });
+    }
     if (response.changed_item_ids.length === 1 && !this.selectedItemId) {
       this.selectedItemId = response.changed_item_ids[0];
     }
@@ -700,6 +712,30 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
       this.jobsService.rerunJob(this.job!.id).subscribe({
         next: (job) => { this.job = job; this.router.navigate(['/releases', job.id]); },
         error: (error) => this.snackBar.open(error.error?.detail || 'Failed to rerun', 'Close', { duration: 5000 })
+      });
+    });
+  }
+
+  includeIssues(issueIds: string[]): void {
+    if (!this.job || !issueIds.length) return;
+    const count = issueIds.length;
+    const ref = this.dialog.open(HopConfirmDialogComponent, {
+      data: {
+        title: `Include ${count} issue${count === 1 ? '' : 's'}`,
+        message: `A run writes ${count === 1 ? 'a note' : 'notes'} for ${count === 1 ? 'it' : 'them'} and checks Jira for changes, like any rerun. ` +
+          'The workspace is read-only until it finishes. Later runs keep these issues in the release notes.',
+        confirmText: 'Include and run'
+      }
+    });
+    ref.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+      this.jobsService.includeIssues(this.job!.id, issueIds).subscribe({
+        next: (job) => {
+          this.job = job;
+          this.leftOut?.clear();
+          this.jobsService.getIssues(job.id).subscribe({ next: issues => this.issues = issues });
+        },
+        error: (error) => this.snackBar.open(error.error?.detail || 'Could not include those issues', 'Close', { duration: 5000 })
       });
     });
   }

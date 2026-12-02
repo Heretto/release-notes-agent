@@ -11,7 +11,8 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { HopOrganizationService, OrganizationMember } from '@heretto/hop-ui';
+import { MatDialog } from '@angular/material/dialog';
+import { HopConfirmDialogComponent, HopOrganizationService, OrganizationMember } from '@heretto/hop-ui';
 import {
   JobsService, ReleaseNoteItemDetail, ItemComment, ItemStatus, ITEM_STATUSES, ItemHistoryEntry, JobIssue
 } from '../../../core/services/jobs.service';
@@ -156,6 +157,11 @@ import {
                     @if (!issue.in_query) {
                       <span class="hop-status-chip hop-status-chip-failed">Left the query</span>
                     }
+                    <span class="spacer"></span>
+                    <button mat-button class="exclude-btn" (click)="excludeIssue(issue)" [disabled]="disabled || saving"
+                            matTooltip="Take this issue out of the release. Later runs keep it out.">
+                      <mat-icon>block</mat-icon> Exclude
+                    </button>
                   </div>
                   <div class="issue-summary">{{ issue.summary }}</div>
                   @if (issue.description) {
@@ -296,6 +302,9 @@ import {
   `,
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
+    .issue-head .spacer { flex: 1; }
+    .exclude-btn { min-width: 0; padding: 0 8px; height: 28px; font-size: 12px; color: var(--text-secondary); }
+    .exclude-btn mat-icon { font-size: 16px; width: 16px; height: 16px; }
     :host { display: block; height: 100%; }
     .detail { display: flex; flex-direction: column; height: 100%; min-height: 0; }
     .loading { display: flex; justify-content: center; padding: 40px; }
@@ -376,8 +385,8 @@ import {
     .event { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border-light); }
     .event-icon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: var(--bg-secondary); flex-shrink: 0; }
     .event-icon mat-icon { font-size: 16px; width: 16px; height: 16px; color: var(--text-secondary); }
-    .event-jira_changed .event-icon, .event-flagged .event-icon, .event-issue_removed .event-icon { background: var(--color-warning-bg); }
-    .event-jira_changed .event-icon mat-icon, .event-flagged .event-icon mat-icon, .event-issue_removed .event-icon mat-icon { color: var(--color-warning-text); }
+    .event-jira_changed .event-icon, .event-flagged .event-icon, .event-issue_removed .event-icon, .event-issue_excluded .event-icon { background: var(--color-warning-bg); }
+    .event-jira_changed .event-icon mat-icon, .event-flagged .event-icon mat-icon, .event-issue_removed .event-icon mat-icon, .event-issue_excluded .event-icon mat-icon { color: var(--color-warning-text); }
     .event-body { flex: 1; min-width: 0; }
     .event-summary { font-size: 13px; }
     .diff { margin: 6px 0 0; padding-left: 16px; font-size: 12px; }
@@ -390,6 +399,7 @@ export class WorkspaceItemDetailComponent implements OnChanges, OnInit {
   private jobsService = inject(JobsService);
   private snackBar = inject(MatSnackBar);
   private organizationService = inject(HopOrganizationService);
+  private dialog = inject(MatDialog);
 
   @Input({ required: true }) jobId!: string;
   @Input({ required: true }) itemId!: string;
@@ -397,6 +407,8 @@ export class WorkspaceItemDetailComponent implements OnChanges, OnInit {
   @Input() disabled = false;
   @Output() updated = new EventEmitter<ReleaseNoteItemDetail>();
   @Output() closed = new EventEmitter<void>();
+  /** An issue was excluded; the workspace reloads, since other notes and topics changed. */
+  @Output() excluded = new EventEmitter<void>();
   /** A comment to put to the agent, sent by the workspace into the chat pane. */
   @Output() askAgent = new EventEmitter<string>();
 
@@ -455,6 +467,38 @@ export class WorkspaceItemDetailComponent implements OnChanges, OnInit {
         this.loading = false;
         this.snackBar.open('Failed to load the note', 'Close', { duration: 3000 });
       }
+    });
+  }
+
+  excludeIssue(issue: JobIssue): void {
+    if (!this.item) return;
+    const onlyIssue = this.item.issues.length === 1;
+    const others = issue.item_ids.length - 1;
+    const ref = this.dialog.open(HopConfirmDialogComponent, {
+      data: {
+        title: `Exclude ${issue.issue_key} from the release`,
+        message: (onlyIssue
+          ? 'This note comes only from this issue, so it will be rejected. You can bring it back by changing its status.'
+          : 'This note has other issues, so it stays, flagged for you to check it no longer describes this one.') +
+          (others > 0 ? ` ${others} other note${others === 1 ? '' : 's'} from this issue will be handled the same way.` : '') +
+          ' Later runs keep the issue out; you can include it again from "Not in the release notes".',
+        confirmText: 'Exclude'
+      }
+    });
+    ref.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+      this.saving = true;
+      this.jobsService.excludeIssue(this.jobId, issue.id).subscribe({
+        next: () => {
+          this.saving = false;
+          this.load();
+          this.excluded.emit();
+        },
+        error: (error) => {
+          this.saving = false;
+          this.snackBar.open(error.error?.detail || 'Could not exclude that issue', 'Close', { duration: 5000 });
+        }
+      });
     });
   }
 
@@ -635,7 +679,7 @@ export class WorkspaceItemDetailComponent implements OnChanges, OnInit {
   historyIcon(entry: ItemHistoryEntry): string {
     const icons: Record<string, string> = {
       created: 'add_circle', jira_changed: 'sync_problem', regenerated: 'auto_fix_high', content_edited: 'edit',
-      status_changed: 'flag_circle', moved: 'low_priority', flagged: 'flag', issue_removed: 'link_off',
+      status_changed: 'flag_circle', moved: 'low_priority', flagged: 'flag', issue_removed: 'link_off', issue_excluded: 'block',
       notes_edited: 'sticky_note_2', reviewer_assigned: 'person_add', reviewed: 'task_alt',
       comment_added: 'comment', comment_resolved: 'mark_chat_read',
     };

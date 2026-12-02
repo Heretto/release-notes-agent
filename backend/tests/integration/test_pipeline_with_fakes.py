@@ -339,3 +339,222 @@ def test_a_release_with_nothing_to_report_gets_an_entry_until_it_has_notes(db, s
     assert job.status.value == "completed", job.error_message
     assert [i for i in job.items if i.kind == ItemKind.NOTHING_TO_REPORT] == []
     assert "no end-user updates" not in job.topics[0].dita_content
+
+
+def test_an_issue_a_person_includes_gets_a_note_and_keeps_it(db, seeded_job):
+    """The analysis agent can be wrong about an issue being internal. A person including it
+    outranks the agent — on the run that follows and on every later one."""
+    from app.models.database import IssueRelevance
+
+    agent = FakeAgent()  # judges anything with "refactor" in its summary not relevant, every time
+    tickets = [_ticket("T-1", "Faster search", "Search got faster"),
+               _ticket("T-2", "Refactor the export queue", "Exports no longer time out on big maps")]
+    job = _run(db, seeded_job.id, tickets, agent)
+    assert job.status.value == "completed", job.error_message
+    t2 = next(i for i in job.issues if i.issue_key == "T-2")
+    assert t2.relevance == IssueRelevance.NOT_RELEVANT and not t2.item_links
+
+    # What POST /jobs/{id}/issues/include does before it queues the run.
+    from app.services.issue_decisions import include_issues
+    include_issues(db, [t2], seeded_job.user_id)
+    db.commit()
+
+    seen: List[str] = []
+
+    @dataclass
+    class Recording(FakeAgent):
+        async def run(self, instructions, input_text="", max_tokens=None, temperature=None):
+            if "deciding what belongs in the release notes" in instructions or "reviewing Jira issues" in instructions:
+                seen.append(input_text)
+            return await super().run(instructions, input_text, max_tokens, temperature)
+
+    job = _run(db, seeded_job.id, tickets, Recording())
+    assert job.status.value == "completed", job.error_message
+    assert len(seen) == 1 and '"included_by_person": true' in seen[0] and '"T-1"' not in seen[0]
+    t2 = next(i for i in job.issues if i.issue_key == "T-2")
+    assert t2.relevance == IssueRelevance.RELEVANT
+    assert t2.relevance_reason.startswith("Included by a person")
+    assert len(t2.item_links) == 1
+    note = t2.item_links[0].item
+    assert note.title == "Refactor the export queue"  # the agent wrote none, so it came from the issue
+    assert note.fragment_id in job.topics[0].dita_content
+
+    # The issue changes in Jira: it is rewritten like any other note, not judged out again.
+    tickets[1] = _ticket("T-2", "Refactor the export queue", "Exports no longer time out, even on huge maps")
+    job = _run(db, seeded_job.id, tickets, agent)
+    assert job.status.value == "completed", job.error_message
+    t2 = next(i for i in job.issues if i.issue_key == "T-2")
+    assert t2.relevance == IssueRelevance.RELEVANT and len(t2.item_links) == 1
+
+
+def test_the_include_route_records_the_decision_and_queues_a_run(db, seeded_job):
+    from types import SimpleNamespace
+    from fastapi import BackgroundTasks, HTTPException
+    from app.api.routes.jobs import include_issues
+    from app.models.database import IssueRelevance, JobStatus, User
+    from app.models.schemas import IncludeIssuesRequest
+
+    job = _run(db, seeded_job.id, [_ticket("T-1", "Faster search", "Search got faster"),
+                                   _ticket("T-2", "Refactor the cache", "internal")], FakeAgent())
+    t1, t2 = sorted(job.issues, key=lambda i: i.issue_key)
+    user = db.get(User, job.user_id)
+    context = SimpleNamespace(user=user, organization_id=job.organization_id)
+
+    def include(*ids):
+        tasks = BackgroundTasks()
+        result = asyncio.run(include_issues(job.id, IncludeIssuesRequest(issue_ids=list(ids)), tasks, context, db))
+        return result, tasks
+
+    with pytest.raises(HTTPException) as refused:
+        include(uuid.uuid4())
+    assert refused.value.status_code == 404
+    with pytest.raises(HTTPException) as refused:
+        include(t1.id)  # already has a note
+    assert refused.value.status_code == 400
+
+    job.status = JobStatus.RUNNING
+    db.commit()
+    with pytest.raises(HTTPException) as refused:
+        include(t2.id)
+    assert refused.value.status_code == 409
+    job.status = JobStatus.COMPLETED
+    db.commit()
+
+    result, tasks = include(t2.id)
+    db.refresh(t2)
+    assert (t2.relevance_decision, t2.decided_by_id) == ("include", user.id) and t2.decided_at is not None
+    assert t2.relevance == IssueRelevance.PENDING
+    assert result.status == "pending" and len(tasks.tasks) == 1
+
+
+def test_an_excluded_issue_loses_its_note_and_stays_out(db, seeded_job):
+    """Excluding is immediate (no model): a note that came only from the issue is rejected,
+    one with other issues is flagged, and no later run asks the agent about it again."""
+    from app.models.database import IssueRelevance, ItemStatus, ReleaseNoteItemIssue
+    from app.services.issue_decisions import exclude_issue
+    from app.services.workspace_service import assemble_job_topics
+
+    tickets = [_ticket("T-1", "Faster search", "Search got faster"),
+               _ticket("T-2", "Export to PDF", "You can export"),
+               _ticket("T-3", "Bulk export", "Export many at once")]
+    job = _run(db, seeded_job.id, tickets, FakeAgent())
+    by_key = {i.issue_key: i for i in job.issues}
+    only_t1 = by_key["T-1"].item_links[0].item
+    shared = by_key["T-2"].item_links[0].item
+    db.delete(by_key["T-3"].item_links[0].item)       # make T-2's note come from T-2 and T-3
+    db.add(ReleaseNoteItemIssue(item_id=shared.id, issue_id=by_key["T-3"].id))
+    db.commit()
+    db.refresh(by_key["T-3"])
+
+    outcome = exclude_issue(db, by_key["T-1"], seeded_job.user_id)
+    assert outcome.rejected == [only_t1] and outcome.flagged == []
+    outcome = exclude_issue(db, by_key["T-3"], seeded_job.user_id)
+    assert outcome.flagged == [shared] and outcome.rejected == []
+    assemble_job_topics(db, job)
+    db.commit()
+
+    assert only_t1.status == ItemStatus.REJECTED and not only_t1.issue_links
+    db.refresh(only_t1)
+    assert only_t1.history[0].event_type == "issue_excluded"  # newest first
+    assert only_t1.fragment_id not in job.topics[0].dita_content
+    assert shared.needs_attention and "T-3" in shared.attention_reason
+    assert [l.issue.issue_key for l in shared.issue_links] == ["T-2"]
+
+    # T-1 changes in Jira. A run would normally re-judge a changed issue with no note; this
+    # one is not even shown to the agent.
+    seen: List[str] = []
+
+    @dataclass
+    class Recording(FakeAgent):
+        async def run(self, instructions, input_text="", max_tokens=None, temperature=None):
+            if "reviewing Jira issues" in instructions:
+                seen.append(input_text)
+            return await super().run(instructions, input_text, max_tokens, temperature)
+
+    tickets[0] = _ticket("T-1", "Faster search", "Search got much faster")
+    job = _run(db, seeded_job.id, tickets, Recording())
+    assert job.status.value == "completed", job.error_message
+    t1 = next(i for i in job.issues if i.issue_key == "T-1")
+    assert seen == [] and t1.relevance == IssueRelevance.NOT_RELEVANT and not t1.item_links
+
+
+def test_the_exclude_route(db, seeded_job):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.api.routes.jobs import exclude_issue
+    from app.models.database import JobStatus, User
+
+    job = _run(db, seeded_job.id, [_ticket("T-1", "Faster search", "Search got faster")], FakeAgent())
+    t1 = job.issues[0]
+    note = t1.item_links[0].item
+    context = SimpleNamespace(user=db.get(User, job.user_id), organization_id=job.organization_id)
+
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(exclude_issue(job.id, uuid.uuid4(), context, db))
+    assert refused.value.status_code == 404
+    job.status = JobStatus.RUNNING
+    db.commit()
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(exclude_issue(job.id, t1.id, context, db))
+    assert refused.value.status_code == 409
+    job.status = JobStatus.COMPLETED
+    db.commit()
+
+    response = asyncio.run(exclude_issue(job.id, t1.id, context, db))
+    assert response.issue.relevance_decision == "exclude" and response.issue.decided_by_email == context.user.email
+    assert response.issue.item_ids == [] and response.changed_item_ids == [note.id]
+    db.refresh(job)
+    assert note.fragment_id not in job.topics[0].dita_content
+
+
+def test_the_chat_can_include_and_exclude(db, seeded_job):
+    """Asking the agent is the same decision as pressing the button; including from chat
+    makes the chat route queue the run that writes the note."""
+    from types import SimpleNamespace
+    from fastapi import BackgroundTasks
+    from hop_core.dita import DitaValidator
+    from app.api.routes import jobs as routes
+    from app.models.database import ItemStatus, User
+    from app.models.schemas import ChatSendRequest
+    from app.services.workspace_chat import WorkspaceChat
+
+    job = _run(db, seeded_job.id, [_ticket("T-1", "Faster search", "Search got faster"),
+                                   _ticket("T-2", "Refactor the cache", "internal")], FakeAgent())
+    chat = WorkspaceChat(db, job, job.user_id, validator=DitaValidator())
+    context = chat._workspace_context(None)
+    assert "T-2 | Refactor the cache |" in context.split("## Issues in this release with no note")[1]
+
+    assert "already has a note" in chat._tool_include_issues({"issue_keys": ["T-1"]})
+    assert "Not part of this release: NOPE-1" in chat._tool_include_issues({"issue_keys": ["NOPE-1"]})
+    assert not chat.run_requested
+    assert "Excluded T-1" in chat._tool_exclude_issue({"issue_key": "t-1"})
+    t1 = next(i for i in job.issues if i.issue_key == "T-1")
+    assert t1.relevance_decision == "exclude" and not t1.item_links and chat.topics_changed
+    assert all(i.status == ItemStatus.REJECTED for i in job.items if i.title == "Note for T-1")
+    db.commit()
+
+    # Through the route: a chat turn that includes T-1 and T-2 queues one run.
+    async def fake_send(self, message, selected_item_id=None):
+        self._tool_include_issues({"issue_keys": ["T-1", "T-2"]})
+        db.commit()
+        return routes.ChatSendResponse(user_message=_msg("user"), assistant_message=_msg("assistant"))
+
+    original = WorkspaceChat.send
+    WorkspaceChat.send = fake_send
+    try:
+        tasks = BackgroundTasks()
+        user = db.get(User, job.user_id)
+        response = asyncio.run(routes.send_chat_message(
+            job.id, ChatSendRequest(message="T-1 and T-2 belong in the notes"), tasks,
+            SimpleNamespace(user=user, organization_id=job.organization_id), db))
+    finally:
+        WorkspaceChat.send = original
+    assert response.run_started and len(tasks.tasks) == 1
+    db.refresh(job)
+    assert {i.issue_key: i.relevance_decision for i in job.issues} == {"T-1": "include", "T-2": "include"}
+
+
+def _msg(role):
+    from datetime import datetime
+    from app.models.schemas import ChatMessageResponse
+    return ChatMessageResponse(id=uuid.uuid4(), role=role, content="", created_at=datetime.now())

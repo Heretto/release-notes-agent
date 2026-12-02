@@ -25,7 +25,7 @@ from app.config import get_settings
 from app.core.security import decrypt_credentials
 from app.models.database import (
     Credential, CredentialType, HistoryEvent, InstructionSet, IssueRelevance, ItemKind, ItemStatus, Job,
-    JobJiraIssue, JobRequest, JobStage, JobStatus, ReleaseNoteItem, ReleaseNoteItemIssue,
+    JobJiraIssue, JobRequest, JobStage, JobStatus, RelevanceDecision, ReleaseNoteItem, ReleaseNoteItemIssue,
 )
 from app.services import pipeline_prompts as prompts
 from app.services.agents import AgentUnavailable, ResolvedAgent, resolve_agent
@@ -118,6 +118,10 @@ class ReleaseNotesPipeline:
                 *[issue for issue, _ in snapshot.changed if not issue.item_links],
                 *[issue for issue in snapshot.unchanged if issue.relevance == IssueRelevance.PENDING],
             ]:
+                if issue.relevance_decision == RelevanceDecision.EXCLUDE:
+                    # A person said no; the agent is not asked again. See issue_decisions.
+                    issue.relevance = IssueRelevance.NOT_RELEVANT
+                    continue
                 if issue not in to_evaluate:
                     to_evaluate.append(issue)
             candidates = await self._evaluate(job, to_evaluate)
@@ -373,18 +377,28 @@ class ReleaseNotesPipeline:
                 decided += 1
                 notes = [n for n in (record.get("notes") or []) if isinstance(n, dict) and n.get("title")]
                 relevant = bool(record.get("relevant")) and bool(notes)
+                reason = (record.get("reason") or "").strip() or None
+                if issue.relevance_decision == RelevanceDecision.INCLUDE and not relevant:
+                    # A person's decision outranks the model's: see JobJiraIssue.included_at.
+                    notes = notes or [self._note_from_issue(issue)]
+                    relevant = True
+                    reason = "Included by a person" + (f"; the analysis agent said: {reason}" if reason else "")
                 issue.relevance = IssueRelevance.RELEVANT if relevant else IssueRelevance.NOT_RELEVANT
-                issue.relevance_reason = (record.get("reason") or "").strip() or None
+                issue.relevance_reason = reason
                 for note in notes:
                     candidates.append({
                         "title": str(note.get("title", "")).strip()[:500],
                         "summary": str(note.get("summary", "")).strip(),
-                        "category": (str(note.get("category", "")).strip() or None),
+                        "category": (str(note.get("category") or "").strip() or None),
                         "issue_keys": [issue.issue_key],
                     })
             # Anything the model skipped stays pending so a person can see it was not judged.
             for issue in batch:
-                if issue.relevance == IssueRelevance.PENDING:
+                if issue.relevance == IssueRelevance.PENDING and issue.relevance_decision == RelevanceDecision.INCLUDE:
+                    issue.relevance = IssueRelevance.RELEVANT
+                    issue.relevance_reason = "Included by a person"
+                    candidates.append({**self._note_from_issue(issue), "issue_keys": [issue.issue_key]})
+                elif issue.relevance == IssueRelevance.PENDING:
                     issue.relevance = IssueRelevance.NOT_RELEVANT
                     issue.relevance_reason = "The analysis agent did not return a decision for this issue"
             self._finish_request(request, started, {
@@ -392,6 +406,13 @@ class ReleaseNotesPipeline:
             })
             self._check_cancelled(job)
         return candidates
+
+    @staticmethod
+    def _note_from_issue(issue: JobJiraIssue) -> dict:
+        """A candidate note taken straight from the issue, for an issue a person included
+        that the model still returned no note for. The writer turns it into a real note."""
+        return {"title": (issue.summary or issue.issue_key)[:500],
+                "summary": (issue.description or issue.summary or "").strip()[:1500], "category": None}
 
     # ── Stage 3: consolidate ─────────────────────────────────────────────────────────
 

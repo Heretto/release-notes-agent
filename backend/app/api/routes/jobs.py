@@ -23,7 +23,8 @@ from app.models.database import (
     ReleaseNoteItem, ReleaseNoteItemComment, ReleaseNoteTopic, User, get_db, user_organizations,
 )
 from app.models.schemas import (
-    ChatMessageResponse, ChatSendRequest, ChatSendResponse, ItemCommentCreate, ItemCommentResponse, ItemCommentUpdate,
+    ChatMessageResponse, ChatSendRequest, ChatSendResponse, ExcludeIssueResponse, IncludeIssuesRequest, ItemCommentCreate, ItemCommentResponse,
+    ItemCommentUpdate,
     JiraPreviewRequest, JiraPreviewResponse, JobArtifactResponse, JobCreate, JobIssueResponse, JobResponse,
     JobStatusEnum, JobUpdate, ReassembleRequest, ReleaseNoteItemDetailResponse, ReleaseNoteItemResponse,
     ReleaseNoteItemUpdate, ReleaseNoteTopicResponse,
@@ -31,6 +32,7 @@ from app.models.schemas import (
 from hop_core import dtd_sets
 from hop_core.dita import DitaValidator
 
+from app.services import issue_decisions
 from app.services.job_orchestrator import JobOrchestrator
 from app.services.jql_variables import RELEASE_VARIABLE, query_for_job, release_query, resolve as resolve_jql
 from app.services.topic_assembler import FragmentError, safe_dita_filename
@@ -474,6 +476,59 @@ async def list_job_issues(
     return [issue_to_response(i) for i in sorted(job.issues, key=lambda i: i.issue_key)]
 
 
+@router.post("/{job_id}/issues/include", response_model=JobResponse)
+async def include_issues(
+    job_id: UUID,
+    body: IncludeIssuesRequest,
+    background_tasks: BackgroundTasks,
+    context: CurrentUserContext = Depends(get_current_active_user_with_org),
+    db: Session = Depends(get_db),
+):
+    """Put issues the analysis agent left out back into the release notes, and run.
+
+    See app.services.issue_decisions: the decision is stored and outranks the agent from
+    now on; writing the note needs a model, so this queues a run.
+    """
+    job = _get_job(job_id, context, db)
+    _require_idle(job)
+    by_id = {issue.id: issue for issue in job.issues}
+    missing = [str(i) for i in body.issue_ids if i not in by_id]
+    if missing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=f"Not an issue in this release: {', '.join(missing[:5])}")
+    try:
+        issue_decisions.include_issues(db, [by_id[i] for i in dict.fromkeys(body.issue_ids)], context.user.id)
+    except issue_decisions.IssueDecisionError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    _queue_run(job, background_tasks, db)
+    return job_to_response(job)
+
+
+@router.post("/{job_id}/issues/{issue_id}/exclude", response_model=ExcludeIssueResponse)
+async def exclude_issue(
+    job_id: UUID,
+    issue_id: UUID,
+    context: CurrentUserContext = Depends(get_current_active_user_with_org),
+    db: Session = Depends(get_db),
+):
+    """Take an issue out of the release: no note now, and none on any later run.
+
+    A note that came only from this issue is rejected (not deleted); one with other issues
+    is flagged. See app.services.issue_decisions.
+    """
+    job = _get_job(job_id, context, db)
+    _require_idle(job)
+    issue = next((i for i in job.issues if i.id == issue_id), None)
+    if issue is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not an issue in this release")
+    outcome = issue_decisions.exclude_issue(db, issue, context.user.id)
+    _reassemble(db, job)
+    db.commit()
+    db.refresh(issue)
+    return ExcludeIssueResponse(issue=issue_to_response(issue), changed_item_ids=[i.id for i in outcome.changed])
+
+
 @router.get("/{job_id}/items", response_model=List[ReleaseNoteItemResponse])
 async def list_job_items(
     job_id: UUID,
@@ -855,16 +910,23 @@ async def list_chat_messages(
 async def send_chat_message(
     job_id: UUID,
     data: ChatSendRequest,
+    background_tasks: BackgroundTasks,
     context: CurrentUserContext = Depends(get_current_active_user_with_org),
     db: Session = Depends(get_db),
 ):
     """Ask the writer agent to change or explain the release notes."""
     job = _get_job(job_id, context, db)
     _require_idle(job)
+    chat = WorkspaceChat(db, job, context.user.id)
     try:
-        return await WorkspaceChat(db, job, context.user.id).send(data.message, data.selected_item_id)
+        response = await chat.send(data.message, data.selected_item_id)
     except ChatUnavailable as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    if chat.run_requested:
+        # The agent included issues; their notes need a run, which a chat turn cannot be.
+        _queue_run(job, background_tasks, db)
+        response.run_started = True
+    return response
 
 
 @router.delete("/{job_id}/chat")

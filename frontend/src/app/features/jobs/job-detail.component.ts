@@ -265,8 +265,13 @@ type StepState = 'done' | 'current' | 'pending' | 'failed';
                           <td>
                             @if (issue.relevance === 'relevant') {
                               <span class="hop-status-chip hop-status-chip-completed">{{ issue.item_ids.length }} note{{ issue.item_ids.length === 1 ? '' : 's' }}</span>
+                            } @else if (issue.relevance_decision === 'exclude') {
+                              <span class="hop-status-chip" [matTooltip]="'Excluded by ' + (issue.decided_by_email || 'a person')">Excluded</span>
                             } @else if (issue.relevance === 'not_relevant') {
                               <span class="hop-status-chip" [matTooltip]="issue.relevance_reason || ''">Not user-facing</span>
+                            } @else if (issue.relevance_decision === 'include') {
+                              <span class="hop-status-chip hop-status-chip-pending"
+                                    [matTooltip]="'Included by ' + (issue.decided_by_email || 'a person') + '; its note is written on the next run'">Included</span>
                             } @else {
                               <span class="hop-status-chip hop-status-chip-pending">Pending</span>
                             }

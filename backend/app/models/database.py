@@ -109,6 +109,13 @@ class IssueRelevance:
     NOT_RELEVANT = "not_relevant"
 
 
+class RelevanceDecision:
+    """A person's answer to "does this issue belong in the release notes?" — see
+    JobJiraIssue.relevance_decision."""
+    INCLUDE = "include"
+    EXCLUDE = "exclude"
+
+
 class HistoryEvent:
     CREATED = "created"
     JIRA_CHANGED = "jira_changed"
@@ -118,6 +125,7 @@ class HistoryEvent:
     MOVED = "moved"
     FLAGGED = "flagged"
     ISSUE_REMOVED = "issue_removed"
+    ISSUE_EXCLUDED = "issue_excluded"
     NOTES_EDITED = "notes_edited"
     REVIEWER_ASSIGNED = "reviewer_assigned"
     REVIEWED = "reviewed"
@@ -276,6 +284,14 @@ class JobJiraIssue(Base):
     relevance_reason = Column(Text, nullable=True)
     # False once a rerun's query no longer returns the issue. Kept so its notes keep their source.
     in_query = Column(Boolean, nullable=False, default=True, server_default="true")
+    # A person's decision, which outranks the analysis agent's on every later evaluation —
+    # stored rather than applied once, because a change to the issue in Jira sends it back
+    # through evaluation and the agent would only decide the same way again. "include": the
+    # issue gets a note even if the agent calls it internal. "exclude": it never gets one.
+    # See app.services.issue_decisions.
+    relevance_decision = Column(String(20), nullable=True)
+    decided_by_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    decided_at = Column(DateTime(timezone=True), nullable=True)
 
     first_seen_at = Column(DateTime(timezone=True), server_default=func.now())
     last_seen_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -283,6 +299,7 @@ class JobJiraIssue(Base):
 
     job = relationship("Job", back_populates="issues")
     item_links = relationship("ReleaseNoteItemIssue", back_populates="issue", cascade="all, delete-orphan")
+    decided_by = relationship("User", foreign_keys=[decided_by_id])
 
 
 class ReleaseNoteItem(Base):

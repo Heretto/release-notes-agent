@@ -186,7 +186,7 @@ export class WorkspaceChatComponent implements OnInit, OnChanges {
         ];
         this.sending = false;
         this.scrollToEnd();
-        if (response.changed_item_ids.length || response.topics_changed) {
+        if (response.changed_item_ids.length || response.topics_changed || response.run_started) {
           this.changed.emit(response);
         }
       },
