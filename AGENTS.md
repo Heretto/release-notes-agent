@@ -32,6 +32,11 @@ note's history), the fragment shape (a note stores **content**, and assembly wra
 `workspace_chat.py` (agent tools), `topic_assembler.py` (fragment validation and chunking).
 `tests/integration/test_pipeline_with_fakes.py` runs the whole pipeline against the local
 Postgres with fake Jira and fake agents; keep it green when touching the stages.
+`tests/unit/services/test_reference_output.py` holds assembly to a real house style's
+published topics (`tests/fixtures/output_guidance_ex1`); its opt-in partner
+`tests/integration/test_reference_output_live.py` (`RUN_LIVE_EVAL=1`, `ANTHROPIC_API_KEY`)
+runs the whole pipeline on a real model with that style's Output guidance and checks the
+rules the guidance states. Run it after changing a prompt.
 
 **One output guidance, read by every stage that shapes the output; tone is the agent's.**
 `instruction_sets.layout.guidance` (the "Output guidance" box in the editor's Output section)

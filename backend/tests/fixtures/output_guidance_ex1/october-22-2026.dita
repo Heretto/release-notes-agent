@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="concept-2392" xml:lang="en-us">
+  <title>October 22, 2026</title>
+  <shortdesc>New versions of <ph conkeyref="varsProperNouns/productName"/>, <ph conkeyref="varsProperNouns/productAPI"/>, <ph conkeyref="varsProperNouns/productPortalShort"/>, and Cloud Publishing are now out!</shortdesc>
+  <body>
+    <p>
+      <b>
+        <ph conkeyref="varsProperNouns/productName"/> 2026.10.22 (Next-Gen Infrastructure)</b>
+    </p>
+    <note conref="../september_2026/september-11-2026.dita#concept-2142/next-gen-infra-was-introduced-in-2026-09-11"/>
+    <ul>
+      <li>
+        <p>Added. We added new functionality to the Quality Report:</p>
+        <ul>
+          <li>
+            <p>The Quality Report can now be run on folders. </p>
+          </li>
+          <li>
+            <p>Quality Report results for both folders and maps can now be exported to a CSV file. <xref audience="internal" format="html" href="https://jira.example/browse/EZDNXTGEN-23592" scope="external"/>
+            </p>
+          </li>
+          <li>
+            <p>The Quality Report now includes an orphaned topics check. A topic is flagged as orphaned when no other file on the branch references it. <xref audience="internal" format="html" href="https://jira.example/browse/EZDNXTGEN-23590" scope="external"/>
+            </p>
+          </li>
+        </ul>
+      </li>
+      <li audience="internal">
+        <p>Changed. Extracted metadata definitions are no longer offered as search facets by default. Every facet adds a separate count query to each search, so an organization with many extracted metadata definitions could see searches slow down or fail. Existing definitions have been turned off, and an administrator can enable faceting on the definitions worth filtering by. <xref audience="internal" format="html" href="https://jira.example/browse/EZDNXTGEN-23719" scope="external"/>
+        </p>
+      </li>
+      <li>
+        <p>Fixed. We fixed an issue where running the Quality Report on a very large map could time out before finishing. Quality Report scans now complete on maps with very large numbers of dependencies. <xref audience="internal" format="html" href="https://jira.example/browse/EZDNXTGEN-23547" scope="external"/>
+        </p>
+      </li>
+      <li>
+        <p>Fixed. We fixed an issue in the <ph conkeyref="vars/pdfGeneratorTitle"/> where previewing a topic or map downloaded a <filepath>.zip</filepath> file instead of opening the preview in a new browser tab. <ph conkeyref="vars/pdfGeneratorTitle"/> previews now open in a new browser tab again. <xref audience="internal" format="html" href="https://jira.example/browse/EZDNXTGEN-23569" scope="external"/>
+        </p>
+      </li>
+    </ul>
+    <p>
+      <b>
+        <ph conkeyref="varsProperNouns/productAPI"/> 26.10.22</b>
+    </p>
+    <p>In some releases, changes span both <ph conkeyref="varsProperNouns/productAPI"/> and <ph conkeyref="varsProperNouns/productPortal"/>. In such cases, we add release notes under both products with a note that a specific version of <ph conkeyref="varsProperNouns/productPortal"/> or <ph conkeyref="varsProperNouns/productAPIshort"/> is required for that fix.</p>
+    <ul>
+      <li>
+        <p>Changed. The <i>Get content details changed since</i> and <i>Get source file details for a path</i> endpoints of the <ph conkeyref="varsAPI/ContentAPI"/> now accept only a Simple API Key. Requests authenticated with a JSON Web Token (JWT), including a JWT signed with a JWT HS256 key and a JWT obtained through single sign-on, return a 403 Forbidden response. <xref audience="internal" format="html" href="https://jira.example/browse/SOL-6111" scope="external"/>
+        </p>
+      </li>
+      <li>
+        <p>Changed. The <i>Get source file details for a path</i> endpoint of the <ph conkeyref="varsAPI/ContentAPI"/> is now available only for manual deployments, the same as the <i>Get content details changed since</i> endpoint. Requests for an active sync deployment return a 404 Not Found response. <xref audience="internal" format="html" href="https://jira.example/browse/SOL-6111" scope="external"/>
+        </p>
+      </li>
+      <li>
+        <p>Fixed. We fixed an issue where a portal with an active sync deployment could intermittently show an older version of a topic, even after it had already shown the latest version. This happened when a file was deleted from the CCMS and a new file was later created in the same location with the same name. The portal now consistently shows the latest version of the content. <xref audience="internal" format="html" href="https://jira.example/browse/SOL-5632" scope="external"/>
+        </p>
+      </li>
+      <li audience="internal">
+        <p>Fixed. For deployments with metadata-based access control, the navigation data returned to the portal and the portal <filepath>sitemap.xml</filepath> file could include pages located under a section the user was not allowed to access, leaving those pages disconnected from the rest of the portal navigation. A page is now included only when the user can access every section above it. <xref audience="internal" format="html" href="https://jira.example/browse/SOL-6156" scope="external"/>
+        </p>
+      </li>
+    </ul>
+    <p>
+      <b>
+        <ph conkeyref="varsProperNouns/productPortal"/> v6 26.10.22</b>
+    </p>
+    <p audience="internal">In some releases, changes span both <ph conkeyref="varsProperNouns/productAPI"/> and <ph conkeyref="varsProperNouns/productPortal"/>. In such cases, we add release notes under both products with a note that a specific version of <ph conkeyref="varsProperNouns/productPortal"/> or <ph conkeyref="varsProperNouns/productAPIshort"/> is required for that fix.</p>
+    <ul>
+      <li>
+        <p>Added. <ph conkeyref="varsProperNouns/productPortal"/> v6 can now sign in users automatically when they already have an active session with one of the configured OpenID Connect (OIDC) identity providers. When this option is turned on, the portal checks each configured identity provider (IdP) in turn without showing a sign-in screen, and shows the standard sign-in page only if none of them has an active session for the user. This option is off by default and is set up by the <ph conkeyref="varsProperNouns/companyName"/> team. <xref audience="internal" format="html" href="https://jira.example/browse/SOL-6145" scope="external"/>
+        </p>
+        <p audience="internal">To turn it on, set <codeph>oidcPromptNone</codeph> to <codeph>true</codeph> in the portal <filepath>config.json</filepath> file. Customers can technically set it themselves, but because it relates to SSO, the <ph conkeyref="varsProperNouns/companyName"/> team configures it.</p>
+      </li>
+      <li>
+        <p>Added. <ph conkeyref="varsProperNouns/productPortal"/> v6 can now send users to an external sign-in page instead of the portal sign-in page, for example, a custom sign-in page that routes users to the right sign-in option. The portal passes the external page the sign-in address of the configured identity provider, and the external page sends the user to that address to continue signing in. This option is off by default and is set up by the <ph conkeyref="varsProperNouns/companyName"/> team. <xref audience="internal" format="html" href="https://jira.example/browse/SOL-6155" scope="external"/>
+        </p>
+        <p audience="internal">To turn it on, add an <codeph>externalLoginRedirect</codeph> block to the portal <filepath>config.json</filepath> file, with <codeph>targetUrl</codeph> set to the address of the external page and <codeph>idp</codeph> set to the ID of the identity provider. The external page receives the sign-in address in the <codeph>redirect_uri</codeph> parameter. If the request to the <codeph>/external-login</codeph> endpoint includes a <codeph>portal-state</codeph> parameter, its value is also passed to the external page as <codeph>state</codeph>. If the configuration is incomplete, the portal shows the standard sign-in page instead, and if the configured identity provider is not working, it returns a 503 error. Customers can technically set this themselves, but because it relates to SSO, the <ph conkeyref="varsProperNouns/companyName"/> team configures it.</p>
+      </li>
+      <li>
+        <p>Added. <ph conkeyref="varsProperNouns/productPortal"/> v6 can now accept sign-ins started from the identity provider, for example, when a user opens the portal from the application dashboard of their identity provider rather than from the portal sign-in page. This option is off by default, is turned on separately for each identity provider, and is set up by the <ph conkeyref="varsProperNouns/companyName"/> team. <xref audience="internal" format="html" href="https://jira.example/browse/SOL-6185" scope="external"/>
+        </p>
+        <p audience="internal">To turn it on for an identity provider, set <codeph>idpInitiated</codeph> to <codeph>true</codeph> in its <codeph>authStrategy</codeph> entry in the portal configuration. When a sign-in response arrives from that identity provider without a sign-in started by the portal, the portal then accepts it instead of rejecting it. PKCE is not used for these sign-ins, because the portal did not start them, so <codeph>pkce</codeph> does not need to be set to <codeph>false</codeph>, although setting it is harmless. This option was not tested with a real identity provider before release, only regression tested against the normal sign-in flow. Customers can technically set this themselves, but because it relates to SSO, the <ph conkeyref="varsProperNouns/companyName"/> team configures it.</p>
+      </li>
+      <li audience="internal">
+        <p>Fixed. On <ph conkeyref="varsProperNouns/productPortal"/> v6 portals with metadata-based access control, a section that a user was allowed to access could be missing from the home page, and its topics, although they opened when visited directly, showed an empty main navigation menu (on the left side). This happened when the identity provider sent some user metadata values as single text values instead of lists. The portal then ignored all of the user metadata when evaluating access to the portal structure, while the Deploy API still used it when evaluating access to page content. The portal and the Deploy API now both ignore only the values that are not lists, so structure and content are evaluated against the same user metadata. Requires Heretto Deploy API 26.10.22. <xref audience="internal" format="html" href="https://jira.example/browse/SOL-6157" scope="external"/>
+        </p>
+      </li>
+    </ul>
+    <p>
+      <b>Cloud Publishing 26.10.22</b>
+    </p>
+    <p>Cloud publishing is an umbrella term for the cloud-hosted infrastructure that spins up temporary resources to process publishing and deployment jobs on content managed in <ph conkeyref="varsProperNouns/productName"/>. This includes <ph conkeyref="vars/pdfGeneratorTitle"/> and <ph conkeyref="varsProperNouns/CloudDITAOTAbbrev"/> publishing jobs. It also processes deployments, both manual and active sync, for <ph conkeyref="varsProperNouns/productAPI"/> and <ph conkeyref="varsProperNouns/productPortal"/>. </p>
+    <p>New versions of cloud publishing are released independently of <ph conkeyref="varsProperNouns/productName"/>, <ph conkeyref="varsProperNouns/productAPI"/>, and <ph conkeyref="varsProperNouns/productPortal"/>, and are deployed to customers immediately after release.</p>
+    <ul>
+      <li audience="internal">
+        <p>Added. When a <ph conkeyref="vars/pdfGeneratorTitle"/> publishing job runs with the <codeph>debug</codeph> parameter set to <codeph>true</codeph>, the PDF bundle used to generate the PDF is now saved as a job artifact, and a link to it appears in the publishing output. The bundle contains the normalized DITA file, the scenario CSS file, and the HTML output. <xref audience="internal" format="html" href="https://jira.example/browse/SOL-6167" scope="external"/>
+        </p>
+      </li>
+      <li>
+        <p>Fixed. We fixed a regression where publishing a multilingual map with <ph conkeyref="vars/pdfGeneratorTitle"/> produced an incorrect PDF. A multilingual map references the same map several times, each time with a different <codeph>xml:lang</codeph> value, to produce a single PDF in several languages. Multilingual maps now publish correctly. Requires <ph conkeyref="varsProperNouns/productName"/> 2026.10.22. <ph deliveryTarget="online">For details about multilingual maps, see <xref href="../../../Publish/Topics/creating_a_map_in_multiple_languages.dita"/>.</ph>
+          <xref audience="internal" format="html" href="https://jira.example/browse/SOL-6074" scope="external"/>
+        </p>
+      </li>
+      <li>
+        <p>Fixed. We fixed an issue where a <ph conkeyref="vars/pdfGeneratorTitle"/> publishing job ignored a broken CSS <codeph>@import</codeph> rule and produced a PDF with missing styling, without reporting an error. The publishing job now fails with an error that identifies the missing file. <xref audience="internal" format="html" href="https://jira.example/browse/SOL-6146" scope="external"/>
+        </p>
+        <p audience="internal">An <codeph>@import</codeph> rule in an unexpected format, for example one that does not reference a file by its UUID, still causes the job to fail, but with an internal server error instead of a descriptive message.</p>
+      </li>
+    </ul>
+  </body>
+</topic>

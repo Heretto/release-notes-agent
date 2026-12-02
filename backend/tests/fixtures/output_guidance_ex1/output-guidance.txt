@@ -1,0 +1,59 @@
+Single product release in a topic
+
+<title></title>
+<shortdesc></shortdesc>  <!-- leave empty -->
+<body>
+<p>…</p>  <!-- see “Product heading” below -->
+<ul>…</ul>  <!-- see “List structure” below -->
+</body>
+
+Two or more product releases in a topic
+
+<title></title>
+<shortdesc></shortdesc>  <!-- leave empty -->
+<body>
+<p><b>Product and version</b></p>
+<ul>…</ul>
+<p><b>Product and version</b></p>
+<ul>…</ul>
+</body>
+Product heading
+Every product release opens with a <p><b></b></p> containing the product name and version the notes apply to.
+Place it directly before the <ul>.
+
+<p><b>Heretto CCMS 2026.10.15 (Next-Gen Infrastructure)</b></p>
+Products and version formats
+
+List multiple products in this order:
+Product Version format1	Heretto CCMS	yyyy.mm.dd (Next-Gen Infrastructure)
+2	Heretto CCMS	yy.mm.dd (Legacy Infrastructure)
+3	Heretto Deploy API	yy.mm.dd
+4	Heretto Portal v5	yy.mm.dd
+5	Heretto Portal v6	yy.mm.dd
+6	Cloud Publishing	yy.mm.dd
+List structure
+Put all notes for one product release in one <ul>.
+Each <li> contains a <p>.
+Each note starts with one of: Added. / Changed. / Enhanced. / Fixed. / Removed.
+After that label, the note starts with “We” and uses past simple tense.
+
+<ul>
+<li>
+<p>Added. Lorem ipsum dolor. <xref audience=“internal” format=“html” scope=“external”> </xref> </p>
+</li>
+<li>
+<p>Changed. Lorem ipsum dolor. <xref audience=“internal” format=“html” scope=“external”/></p>
+</li>
+</ul>
+When there’s nothing to report
+
+Use a single <li> with this wording:
+
+In version yyyy.mm.dd/yy.mm.dd, there are no end-user updates to report. Our focus was on [very general description of what was done].
+
+Cloud Publishing releases
+
+Add this wording before the <p><b></b></p> with the product name and version:
+
+<p>Cloud publishing is an umbrella term for the cloud-hosted infrastructure that spins up temporary resources to process publishing and deployment jobs on content managed in <ph conkeyref=“varsProperNouns/productName”/>. This includes <ph conkeyref=“vars/pdfGeneratorTitle”/> and <ph conkeyref=“varsProperNouns/CloudDITAOTAbbrev”/> publishing jobs. It also processes deployments, both manual and active sync, for <ph conkeyref=“varsProperNouns/productAPI”/> and <ph conkeyref=“varsProperNouns/productPortal”/>. </p>
+<p>New versions of cloud publishing are released independently of <ph conkeyref=“varsProperNouns/productName”/>, <ph conkeyref=“varsProperNouns/productAPI”/>, and <ph conkeyref=“varsProperNouns/productPortal”/>, and are deployed to customers immediately after release.</p>
